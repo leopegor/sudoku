@@ -1,0 +1,1808 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flame/game.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'forest_painter.dart';
+
+void main() => runApp(const SudokuForestApp());
+
+const _ink = Color(0xffe7e8d9);
+const _paper = Color(0xff10171c);
+const _leaf = Color(0xffb2bd91);
+const _panel = Color(0xff1a252b);
+const _line = Color(0xff52616a);
+const _gold = Color(0xffc5aa70);
+
+class SudokuForestApp extends StatelessWidget {
+  const SudokuForestApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Sudoku da Floresta',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: _leaf,
+        surface: _panel,
+        brightness: Brightness.dark,
+      ),
+      scaffoldBackgroundColor: _paper,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: _paper,
+        foregroundColor: _ink,
+        centerTitle: true,
+        elevation: 0,
+      ),
+      navigationBarTheme: const NavigationBarThemeData(
+        backgroundColor: _panel,
+        indicatorColor: Color(0xff34483c),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xff65765a),
+          foregroundColor: _ink,
+          minimumSize: const Size(0, 42),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: _ink,
+          side: const BorderSide(color: _line),
+          minimumSize: const Size(0, 38),
+          padding: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      ),
+      useMaterial3: true,
+    ),
+    home: const ForestGamePage(),
+  );
+}
+
+class ForestGamePage extends StatefulWidget {
+  const ForestGamePage({super.key});
+  @override
+  State<ForestGamePage> createState() => _ForestGamePageState();
+}
+
+class _ForestGamePageState extends State<ForestGamePage> {
+  static const _levelCount = 40;
+  static const _wisdom = <({String text, String author, String source})>[
+    (
+      text: 'Todo caminho vasto começa no espaço tranquilo sob seus pés.',
+      author: 'Laozi',
+      source: 'Tao Te Ching, cap. 64',
+    ),
+    (
+      text: 'Aprender com atenção e refletir com calma firmam o conhecimento.',
+      author: 'Confúcio',
+      source: 'Analectos, 2.15',
+    ),
+    (
+      text: 'Mantenha a atenção desperta; ela protege o caminho da distração.',
+      author: 'Buda',
+      source: 'Dhammapada, 21–25',
+    ),
+    (
+      text: 'Este passo, feito com presença, já faz parte do despertar.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'A água avança sem disputar; ainda assim, encontra passagem.',
+      author: 'Laozi',
+      source: 'Tao Te Ching',
+    ),
+    (
+      text: 'A prática diária transforma o que parecia distante em habilidade.',
+      author: 'Confúcio',
+      source: 'Analectos, 1.1',
+    ),
+    (
+      text: 'Com esforço constante, até uma pequena clareza se fortalece.',
+      author: 'Buda',
+      source: 'Dhammapada, 24–25',
+    ),
+    (
+      text: 'Praticar com sinceridade é viver o caminho no instante presente.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'A serenidade abre espaço para perceber o próximo passo.',
+      author: 'Laozi',
+      source: 'Tao Te Ching',
+    ),
+    (
+      text: 'Observe os próprios erros com gentileza e ajuste o rumo.',
+      author: 'Confúcio',
+      source: 'Analectos',
+    ),
+    (
+      text: 'Dominar a própria mente é cultivar um refúgio interior.',
+      author: 'Buda',
+      source: 'Dhammapada, 25',
+    ),
+    (
+      text: 'Até uma folha observada com cuidado pode ensinar o caminho.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'Ceder um instante pode revelar uma passagem que a força não vê.',
+      author: 'Laozi',
+      source: 'Tao Te Ching',
+    ),
+    (
+      text: 'Uma pergunta sincera abre espaço para um entendimento mais fundo.',
+      author: 'Confúcio',
+      source: 'Analectos',
+    ),
+    (
+      text: 'A atenção paciente transforma cada escolha em direção.',
+      author: 'Buda',
+      source: 'Dhammapada, 24',
+    ),
+    (
+      text: 'A quietude se revela quando corpo e mente repousam juntos.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'Retornar ao simples também é avançar pelo caminho.',
+      author: 'Laozi',
+      source: 'Tao Te Ching',
+    ),
+    (
+      text: 'Estudo, reflexão e prática fazem o progresso criar raízes.',
+      author: 'Confúcio',
+      source: 'Analectos, 2.15',
+    ),
+    (
+      text: 'A calma cresce quando a mente permanece desperta.',
+      author: 'Buda',
+      source: 'Dhammapada, 21–24',
+    ),
+    (
+      text: 'A prática cuidadosa transforma o caminho em experiência viva.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'O equilíbrio surge quando você permite que cada coisa encontre seu curso.',
+      author: 'Laozi',
+      source: 'Tao Te Ching',
+    ),
+    (
+      text: 'Revisitar o que aprendeu pode revelar uma nova compreensão.',
+      author: 'Confúcio',
+      source: 'Analectos, 2.11',
+    ),
+    (
+      text: 'A perseverança mantém acesa a luz da atenção.',
+      author: 'Buda',
+      source: 'Dhammapada, 25',
+    ),
+    (
+      text: 'Cuide do gesto presente; nele o caminho já se manifesta.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'A raiz silenciosa sustenta os ramos que se movem ao vento.',
+      author: 'Laozi',
+      source: 'Tao Te Ching',
+    ),
+    (
+      text: 'A humildade de aprender abre espaço para crescer.',
+      author: 'Confúcio',
+      source: 'Analectos, 1.8',
+    ),
+    (
+      text: 'A mente treinada encontra clareza mesmo em meio ao ruído.',
+      author: 'Buda',
+      source: 'Dhammapada',
+    ),
+    (
+      text: 'Cada instante de prática pode ser vivido como um começo.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'A quietude permite que as formas se organizem naturalmente.',
+      author: 'Laozi',
+      source: 'Tao Te Ching',
+    ),
+    (
+      text: 'A constância transforma o estudo em parte viva de você.',
+      author: 'Confúcio',
+      source: 'Analectos, 1.1',
+    ),
+    (
+      text: 'O próximo passo fica mais claro quando a atenção está presente.',
+      author: 'Buda',
+      source: 'Dhammapada, 21–25',
+    ),
+    (
+      text: 'A paisagem também participa da descoberta.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'O que parece pequeno também carrega a força de continuar.',
+      author: 'Laozi',
+      source: 'Tao Te Ching, cap. 64',
+    ),
+    (
+      text: 'Caminhe entre pessoas sábias e sempre haverá algo a aprender.',
+      author: 'Confúcio',
+      source: 'Analectos, 7.22',
+    ),
+    (
+      text: 'Uma intenção serena dá direção aos seus atos.',
+      author: 'Buda',
+      source: 'Dhammapada, 1–2',
+    ),
+    (
+      text: 'Volte ao gesto simples e encontre nele uma presença inteira.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+    (
+      text: 'A flexibilidade encontra passagem onde a rigidez encontra limite.',
+      author: 'Laozi',
+      source: 'Tao Te Ching, cap. 76',
+    ),
+    (
+      text: 'Reconhecer o que ainda falta aprender também é sabedoria.',
+      author: 'Confúcio',
+      source: 'Analectos, 2.17',
+    ),
+    (
+      text: 'Com esforço e atenção, você mesmo prepara um lugar firme.',
+      author: 'Buda',
+      source: 'Dhammapada, 25',
+    ),
+    (
+      text: 'Quando cada gesto é prática, o caminho não está distante.',
+      author: 'Dōgen',
+      source: 'Bendōwa',
+    ),
+  ];
+  static const _solution = <int>[
+    5,
+    3,
+    4,
+    6,
+    7,
+    8,
+    9,
+    1,
+    2,
+    6,
+    7,
+    2,
+    1,
+    9,
+    5,
+    3,
+    4,
+    8,
+    1,
+    9,
+    8,
+    3,
+    4,
+    2,
+    5,
+    6,
+    7,
+    8,
+    5,
+    9,
+    7,
+    6,
+    1,
+    4,
+    2,
+    3,
+    4,
+    2,
+    6,
+    8,
+    5,
+    3,
+    7,
+    9,
+    1,
+    7,
+    1,
+    3,
+    9,
+    2,
+    4,
+    8,
+    5,
+    6,
+    9,
+    6,
+    1,
+    5,
+    3,
+    7,
+    2,
+    8,
+    4,
+    2,
+    8,
+    7,
+    4,
+    1,
+    9,
+    6,
+    3,
+    5,
+    3,
+    4,
+    5,
+    2,
+    8,
+    6,
+    1,
+    7,
+    9,
+  ];
+  static const _puzzle = <int>[
+    5,
+    3,
+    0,
+    0,
+    7,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    1,
+    9,
+    5,
+    0,
+    0,
+    0,
+    0,
+    9,
+    8,
+    0,
+    0,
+    0,
+    0,
+    6,
+    0,
+    8,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    3,
+    4,
+    0,
+    0,
+    8,
+    0,
+    3,
+    0,
+    0,
+    1,
+    7,
+    0,
+    0,
+    0,
+    2,
+    0,
+    0,
+    0,
+    6,
+    0,
+    6,
+    0,
+    0,
+    0,
+    0,
+    2,
+    8,
+    0,
+    0,
+    0,
+    0,
+    4,
+    1,
+    9,
+    0,
+    0,
+    5,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    7,
+    9,
+  ];
+
+  // The same valid solution is used to build a gentle sequence of stages.
+  // Later stages remove more clues while keeping every board solvable.
+  bool _isGiven(int source) {
+    final stage = _activeLevel ~/ 2;
+    final row = source ~/ 9, col = source % 9;
+    final baseGiven = _puzzle[source] != 0;
+    if (stage == 0) return baseGiven || (row + col) % 3 != 0;
+    if (stage == 1) return baseGiven || (row * 2 + col) % 5 == 0;
+    if (stage == 2) return baseGiven;
+    return baseGiven;
+  }
+
+  String get _difficulty => switch (_activeLevel ~/ 2) {
+    0 => 'Trilha fácil',
+    1 => 'Bosque médio',
+    2 => 'Mata avançada',
+    _ => 'Floresta expert',
+  };
+
+  final List<int> _grid = List<int>.from(_puzzle);
+  final Set<int> _revealed = <int>{};
+  int _completed = 0;
+  int _activeLevel = 0;
+  int _forestChapterView = 0;
+  int _selected = -1;
+  int _tab = 0;
+  int _forestSeed = 0;
+  ForestGame? _forestGame;
+  (int, int, int)? _forestGameSignature;
+  final Map<int, Offset> _forestPointers = <int, Offset>{};
+  double _forestTrackpadStartZoom = 1;
+  bool _loaded = false;
+  bool _stageComplete = false;
+  String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      final savedCompleted = prefs.getInt('forest.completed') ?? 0;
+      final savedLevelCount = prefs.getInt('forest.levelCount');
+      final migrateOldProgress =
+          savedLevelCount == null || savedLevelCount == 20;
+      _completed = (migrateOldProgress ? savedCompleted * 2 : savedCompleted)
+          .clamp(0, _levelCount)
+          .toInt();
+      _activeLevel = _completed.clamp(0, _levelCount - 1).toInt();
+      final savedRevealed =
+          prefs.getStringList('forest.revealed')?.map(int.parse) ??
+          const <int>[];
+      if (migrateOldProgress) {
+        for (final level in savedRevealed) {
+          _revealed
+            ..add(level * 2)
+            ..add(level * 2 + 1);
+        }
+      } else {
+        _revealed.addAll(savedRevealed);
+      }
+      for (var i = 0; i < 81; i++) {
+        _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
+      }
+      _loaded = true;
+    });
+  }
+
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('forest.completed', _completed);
+    await prefs.setInt('forest.levelCount', _levelCount);
+    await prefs.setStringList(
+      'forest.revealed',
+      _revealed.map((e) => '$e').toList(),
+    );
+  }
+
+  void _enter(int n) {
+    if (_stageComplete) return;
+    if (_selected < 0) return;
+    if (_isGiven(_sourceIndex(_selected))) return;
+    setState(() {
+      _grid[_selected] = n;
+      _message = null;
+    });
+  }
+
+  void _hint() {
+    if (_stageComplete) return;
+    var target = _selected;
+    if (target < 0 || _grid[target] != 0 || _isGiven(_sourceIndex(target))) {
+      target = _grid.indexWhere((value) => value == 0);
+    }
+    if (target < 0) {
+      setState(() => _message = 'Não há casas vazias para preencher.');
+      return;
+    }
+    final value = _stageValue(target);
+    setState(() {
+      _grid[target] = value;
+      _selected = target;
+      _message =
+          'Dica gratuita: $value na linha ${target ~/ 9 + 1}, coluna ${target % 9 + 1}.';
+    });
+  }
+
+  int _sourceIndex(int index) {
+    final row = index ~/ 9;
+    final column = index % 9;
+    final sourceRow =
+        (((row ~/ 3 + _activeLevel) % 3) * 3) + ((row % 3 + _activeLevel) % 3);
+    final sourceColumn =
+        (((column ~/ 3 + _activeLevel * 2) % 3) * 3) +
+        ((column % 3 + _activeLevel) % 3);
+    return sourceRow * 9 + sourceColumn;
+  }
+
+  int _stageValue(int i) =>
+      ((_solution[_sourceIndex(i)] - 1 + _activeLevel) % 9) + 1;
+
+  void _openLevel(int level, {bool restart = false}) {
+    if (level < 0 || level >= _levelCount || level > _completed) return;
+    setState(() {
+      _activeLevel = level;
+      for (var i = 0; i < 81; i++) {
+        _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
+      }
+      _selected = -1;
+      _stageComplete = false;
+      _message = restart ? 'Fase reiniciada. Respire e tente novamente.' : null;
+      _tab = 0;
+    });
+  }
+
+  Future<void> _check() async {
+    if (_stageComplete) return;
+    if (_grid.asMap().entries.any((e) => e.value != _stageValue(e.key))) {
+      setState(
+        () => _message =
+            'Ainda há números para revisar. Cada casa precisa estar correta.',
+      );
+      return;
+    }
+    if (_revealed.contains(_activeLevel)) {
+      setState(() {
+        _stageComplete = true;
+        _message = 'Esta fase já foi concluída. O progresso da floresta foi preservado.';
+      });
+      return;
+    }
+    final previousChapter = ForestProgression.chapterFor(_completed);
+    setState(() {
+      _revealed.add(_activeLevel);
+      _completed = math.max(_completed, _activeLevel + 1);
+      if (_forestChapterView == previousChapter &&
+          ForestProgression.chapterFor(_completed) != previousChapter) {
+        _forestChapterView = 0;
+      }
+      _stageComplete = true;
+      _message = 'Desafio concluído! Uma nova vida chegou à floresta.';
+    });
+    await _save();
+  }
+
+  void _newChallenge() {
+    // Rotations and digit remapping are intentionally kept deterministic. Each
+    // completed stage has its own stable id and can award forest growth once.
+    setState(() {
+      if (_activeLevel + 1 < _levelCount && _revealed.contains(_activeLevel)) {
+        _activeLevel++;
+      }
+      for (var i = 0; i < 81; i++) {
+        _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
+      }
+      _selected = -1;
+      _stageComplete = false;
+      _message = 'Novo desafio iniciado. Resolva o tabuleiro para cultivar.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: _tab == 1
+        ? null
+        : AppBar(
+            title: const Text('Sudoku da Floresta'),
+            actions: [
+              IconButton(
+                tooltip: 'Ver floresta',
+                onPressed: () => setState(() => _tab = 1),
+                icon: const Icon(Icons.park_outlined),
+              ),
+            ],
+          ),
+    body: !_loaded
+        ? const Center(child: CircularProgressIndicator())
+        : _tab == 1
+        ? SafeArea(bottom: false, child: _buildForest())
+        : DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xff17232a), _paper],
+              ),
+            ),
+            child: SafeArea(child: _tab == 0 ? _buildSudoku() : _buildLevels()),
+          ),
+    bottomNavigationBar: _tab == 1
+        ? _buildForestNavigation()
+        : NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (i) => setState(() => _tab = i),
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.grid_3x3),
+                label: 'Desafio',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.forest),
+                label: 'Floresta',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.auto_awesome_mosaic_outlined),
+                label: 'Níveis',
+              ),
+            ],
+          ),
+  );
+
+  Widget _buildSudoku() => LayoutBuilder(
+    builder: (context, box) {
+      final wide = box.maxWidth >= 700;
+      final header = Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'FASE ${_activeLevel + 1}  ·  $_difficulty',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _leaf,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: .6,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Silencie a mente. Encontre o caminho.',
+                  maxLines: 1,
+                  style: TextStyle(color: Color(0xffaab4a0), fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: _line),
+            ),
+            child: Text(
+              '$_completed ✦',
+              style: const TextStyle(color: _gold, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      );
+      final wisdom = _wisdom[_activeLevel % _wisdom.length];
+      final wisdomCard = Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: _panel.withValues(alpha: .78),
+          borderRadius: BorderRadius.circular(10),
+          border: Border(
+            left: BorderSide(color: _gold.withValues(alpha: .8), width: 2),
+          ),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.format_quote, color: _gold, size: 18),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    wisdom.text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 12,
+                      height: 1.15,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                  Text(
+                    'Inspirada em ${wisdom.author} · ${wisdom.source}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _leaf,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      if (wide) {
+        final size = math
+            .min(box.maxHeight - 88, box.maxWidth - 360)
+            .clamp(150.0, 540.0)
+            .toDouble();
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            children: [
+              header,
+              const SizedBox(height: 6),
+              wisdomCard,
+              const SizedBox(height: 6),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 1,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: size,
+                          maxHeight: size,
+                        ),
+                        child: _board(),
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    SizedBox(width: 280, child: _sudokuControls(compact: true)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      final maxBoard = math
+          .min(box.maxWidth - 24, box.maxHeight - 242)
+          .clamp(0.0, 520.0)
+          .toDouble();
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        child: Column(
+          children: [
+            header,
+            const SizedBox(height: 4),
+            wisdomCard,
+            const SizedBox(height: 4),
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: maxBoard,
+                      maxHeight: maxBoard,
+                    ),
+                    child: _board(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            _sudokuControls(compact: true),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _sudokuControls({bool compact = false}) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        children: [
+          for (var n = 1; n <= 9; n++)
+            Expanded(child: _digitButton(n, compact)),
+        ],
+      ),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: compact ? 38 : 46,
+              child: FilledButton.icon(
+                onPressed: _stageComplete ? null : _check,
+                icon: const Icon(Icons.auto_awesome, size: 17),
+                label: Text(_stageComplete ? 'Concluído' : 'Conferir'),
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+          SizedBox(
+            width: compact ? 42 : 48,
+            height: compact ? 38 : 46,
+            child: Tooltip(
+              message: 'Dica gratuita, sem limite',
+              child: OutlinedButton(
+                onPressed: _stageComplete ? null : _hint,
+                child: const Icon(Icons.lightbulb_outline, size: 18),
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+          SizedBox(
+            width: compact ? 42 : 48,
+            height: compact ? 38 : 46,
+            child: Tooltip(
+              message: _stageComplete ? 'Próxima fase' : 'Apagar número',
+              child: OutlinedButton(
+                onPressed: _stageComplete ? _newChallenge : () => _enter(0),
+                child: Icon(
+                  _stageComplete
+                      ? Icons.navigate_next
+                      : Icons.backspace_outlined,
+                  size: 18,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      if (_message != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            _message!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: _leaf, fontSize: 11),
+          ),
+        ),
+    ],
+  );
+
+  Widget _digitButton(int n, bool compact) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 2),
+    child: SizedBox(
+      height: compact ? 39 : 48,
+      child: OutlinedButton(
+        onPressed: _stageComplete ? null : () => _enter(n),
+        child: Text(
+          '$n',
+          style: TextStyle(
+            fontSize: compact ? 15 : 18,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _board() => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border.all(color: _gold, width: 1.5),
+      color: _panel,
+      borderRadius: BorderRadius.circular(4),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x44000000),
+          blurRadius: 16,
+          offset: Offset(0, 6),
+        ),
+      ],
+    ),
+    child: GridView.builder(
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 9,
+      ),
+      itemCount: 81,
+      itemBuilder: (context, i) {
+        final row = i ~/ 9, col = i % 9;
+        final fixed = _isGiven(_sourceIndex(i));
+        final selectedValue = _selected < 0 ? 0 : _grid[_selected];
+        final related =
+            _selected >= 0 &&
+            (_selected ~/ 9 == row ||
+                _selected % 9 == col ||
+                (selectedValue != 0 && _grid[i] == selectedValue));
+        return GestureDetector(
+          onTap: fixed || _stageComplete
+              ? null
+              : () => setState(() => _selected = i),
+          child: Container(
+            decoration: BoxDecoration(
+              color: _selected == i
+                  ? const Color(0xff5c6247)
+                  : related
+                  ? const Color(0xff293a33)
+                  : null,
+              border: Border(
+                left: BorderSide(
+                  color: col == 0 ? _gold : _line,
+                  width: col == 0 ? 1.2 : .8,
+                ),
+                top: BorderSide(
+                  color: row == 0 ? _gold : _line,
+                  width: row == 0 ? 1.2 : .8,
+                ),
+                right: BorderSide(
+                  color: col == 8 ? _gold : (col % 3 == 2 ? _gold : _line),
+                  width: col == 8 || col % 3 == 2 ? 1.2 : .8,
+                ),
+                bottom: BorderSide(
+                  color: row == 8 ? _gold : (row % 3 == 2 ? _gold : _line),
+                  width: row == 8 || row % 3 == 2 ? 1.2 : .8,
+                ),
+              ),
+            ),
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                _grid[i] == 0 ? '' : '${_grid[i]}',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: fixed ? FontWeight.w800 : FontWeight.w500,
+                  color: fixed ? _ink : _leaf,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
+  Widget _buildForest() {
+    final currentChapter = ForestProgression.chapterFor(_completed);
+    final chapter = _forestChapterView == 0
+        ? currentChapter
+        : _forestChapterView;
+    final isPastChapter = chapter < currentChapter;
+    final localStage = isPastChapter
+        ? 10
+        : ForestProgression.chapterStage(_completed).clamp(0, 10).toInt();
+    final progress = isPastChapter
+        ? 1.0
+        : ForestProgression.chapterProgress(_completed);
+    const chapters = [
+      'Clareira do Sussurro',
+      'Bosque das Lanternas',
+      'Vale das Brumas',
+      'Santuário Lunar',
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final mapScale =
+            math.max(box.maxWidth / 320, box.maxHeight / 224) * 1.12;
+        final mapWidth = 320 * mapScale;
+        final mapHeight = 224 * mapScale;
+        final game = _forestGameFor(chapter, localStage);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned(
+              left: (box.maxWidth - mapWidth) / 2,
+              top: (box.maxHeight - mapHeight) / 2,
+              width: mapWidth,
+              height: mapHeight,
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (event) =>
+                    _forestPointers[event.pointer] = event.localPosition,
+                onPointerMove: (event) =>
+                    _moveForestPointer(event, game: game, mapScale: mapScale),
+                onPointerPanZoomStart: (_) {
+                  _forestTrackpadStartZoom = game.camera.viewfinder.zoom;
+                },
+                onPointerPanZoomUpdate: (event) => _panZoomForestPointer(
+                  event,
+                  game: game,
+                  mapScale: mapScale,
+                ),
+                onPointerSignal: (event) =>
+                    _scrollForestPointer(event, game: game, mapScale: mapScale),
+                onPointerUp: (event) => _forestPointers.remove(event.pointer),
+                onPointerCancel: (event) =>
+                    _forestPointers.remove(event.pointer),
+                child: _forestScene(game),
+              ),
+            ),
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0xdd171d19),
+                      Colors.transparent,
+                      Colors.transparent,
+                      const Color(0xaa171d19),
+                    ],
+                    stops: const [0, 0.25, 0.76, 1],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: _forestPanel(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            const Text(
+                              '✦',
+                              style: TextStyle(color: _gold, fontSize: 22),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    chapters[chapter - 1],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: _ink,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    'CAPÍTULO $chapter${isPastChapter ? ' · ARQUIVO' : ''}  ·  $_completed/40 sementes',
+                                    style: const TextStyle(
+                                      color: _leaf,
+                                      fontSize: 10,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            _forestActionControl(
+                              tooltip: 'Gerar outra floresta',
+                              icon: Icons.shuffle,
+                              onTap: _regenerateForest,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            for (var i = 1; i <= 4; i++)
+                              Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    right: i == 4 ? 0 : 6,
+                                  ),
+                                  child: _forestChapterButton(
+                                    i,
+                                    currentChapter,
+                                    chapter,
+                                    chapters[i - 1],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: _forestPanel(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
+                    child: Row(
+                      children: [
+                        const Text(
+                          '❧',
+                          style: TextStyle(color: _leaf, fontSize: 22),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _forestGrowthMeter(progress),
+                              const SizedBox(height: 5),
+                              Text(
+                                isPastChapter
+                                    ? 'Capítulo florescido · 10 de 10 fases'
+                                    : '$localStage de 10 fases · $_completed no total',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: _ink,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _forestActionControl(
+                          tooltip: 'Centralizar mapa',
+                          icon: Icons.center_focus_strong,
+                          onTap: _resetForestView,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 18,
+              bottom: 86,
+              child: IgnorePointer(
+                child: Text(
+                  '✧  Arraste para explorar · pinça para ampliar  ✧',
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 10,
+                    shadows: [Shadow(color: Color(0xcc10140f), blurRadius: 7)],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _forestPanel({required Widget child, required EdgeInsets padding}) =>
+      CustomPaint(
+        painter: const _WoodenPlaquePainter(),
+        child: Padding(padding: padding, child: child),
+      );
+
+  Widget _forestActionControl({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) => Tooltip(
+    message: tooltip,
+    child: Semantics(
+      button: true,
+      label: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox.square(
+          dimension: 38,
+          child: CustomPaint(
+            painter: const _WaystonePainter(selected: true),
+            child: Center(child: Icon(icon, color: _gold, size: 18)),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _forestGrowthMeter(double progress) => SizedBox(
+    height: 12,
+    child: CustomPaint(painter: _GrowthMeterPainter(progress)),
+  );
+
+  Widget _buildForestNavigation() => Container(
+    decoration: const BoxDecoration(
+      color: Color(0xff25251f),
+      border: Border(top: BorderSide(color: Color(0xff716044), width: 2)),
+      boxShadow: [BoxShadow(color: Color(0x77000000), blurRadius: 12)],
+    ),
+    child: SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 64,
+        child: Row(
+          children: [
+            _forestNavigationItem(0, Icons.grid_3x3, 'Desafio'),
+            _forestNavigationItem(1, Icons.forest, 'Floresta'),
+            _forestNavigationItem(
+              2,
+              Icons.auto_awesome_mosaic_outlined,
+              'Níveis',
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _forestNavigationItem(int index, IconData icon, String label) {
+    final selected = _tab == index;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _tab = index),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              decoration: selected
+                  ? BoxDecoration(
+                      color: const Color(0xff46513a),
+                      border: Border.all(color: const Color(0xff87734d)),
+                      borderRadius: BorderRadius.circular(8),
+                    )
+                  : null,
+              child: Icon(
+                icon,
+                size: 20,
+                color: selected ? _gold : const Color(0xffa5a185),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? _ink : const Color(0xffa5a185),
+                fontSize: 10,
+                letterSpacing: 0.4,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _resetForestView() {
+    _forestPointers.clear();
+    final viewfinder = _forestGame?.camera.viewfinder;
+    if (viewfinder == null) return;
+    viewfinder.position = viewfinder.position.clone()..setZero();
+    viewfinder.zoom = 1;
+  }
+
+  void _moveForestPointer(
+    PointerMoveEvent event, {
+    required ForestGame game,
+    required double mapScale,
+  }) {
+    final previous = Map<int, Offset>.of(_forestPointers);
+    final oldPosition = previous[event.pointer];
+    if (oldPosition == null) return;
+    _forestPointers[event.pointer] = event.localPosition;
+
+    var delta = event.localPosition - oldPosition;
+    final previousIds = previous.keys.take(2).toList();
+    if (previousIds.length >= 2) {
+      final firstBefore = previous[previousIds[0]]!;
+      final secondBefore = previous[previousIds[1]]!;
+      final firstAfter = _forestPointers[previousIds[0]]!;
+      final secondAfter = _forestPointers[previousIds[1]]!;
+      final oldCenter = (firstBefore + secondBefore) / 2;
+      final newCenter = (firstAfter + secondAfter) / 2;
+      delta = newCenter - oldCenter;
+      final oldDistance = (firstBefore - secondBefore).distance;
+      final newDistance = (firstAfter - secondAfter).distance;
+      if (oldDistance > 0) {
+        final viewfinder = game.camera.viewfinder;
+        viewfinder.zoom = (viewfinder.zoom * newDistance / oldDistance)
+            .clamp(0.55, 3.0)
+            .toDouble();
+      }
+    }
+
+    final viewfinder = game.camera.viewfinder;
+    final worldPixels = mapScale * viewfinder.zoom;
+    final position = viewfinder.position.clone()
+      ..x -= delta.dx / worldPixels
+      ..y -= delta.dy / worldPixels;
+    viewfinder.position = position;
+  }
+
+  void _scrollForestPointer(
+    PointerSignalEvent event, {
+    required ForestGame game,
+    required double mapScale,
+  }) {
+    if (event is! PointerScrollEvent) return;
+    final viewfinder = game.camera.viewfinder;
+    final worldPixels = mapScale * viewfinder.zoom;
+    final zoom = (viewfinder.zoom * math.exp(-event.scrollDelta.dy * 0.0015))
+        .clamp(0.55, 3.0)
+        .toDouble();
+    viewfinder.zoom = zoom;
+    final position = viewfinder.position.clone()
+      ..x += event.scrollDelta.dx / worldPixels;
+    viewfinder.position = position;
+  }
+
+  void _panZoomForestPointer(
+    PointerPanZoomUpdateEvent event, {
+    required ForestGame game,
+    required double mapScale,
+  }) {
+    final viewfinder = game.camera.viewfinder;
+    viewfinder.zoom = (_forestTrackpadStartZoom * event.scale)
+        .clamp(0.55, 3.0)
+        .toDouble();
+    final worldPixels = mapScale * viewfinder.zoom;
+    final position = viewfinder.position.clone()
+      ..x -= event.panDelta.dx / worldPixels
+      ..y -= event.panDelta.dy / worldPixels;
+    viewfinder.position = position;
+  }
+
+  void _regenerateForest() {
+    final nextSeed = math.Random().nextInt(0x7fffffff);
+    setState(() {
+      _forestSeed = nextSeed == _forestSeed ? nextSeed + 1 : nextSeed;
+      _forestGame = null;
+      _forestGameSignature = null;
+    });
+  }
+
+  ForestGame _forestGameFor(int chapter, int stage) {
+    final signature = (chapter, stage, _forestSeed);
+    if (_forestGame == null || _forestGameSignature != signature) {
+      _forestGame = ForestGame(
+        completed: _completed,
+        chapterOverride: chapter,
+        stageOverride: stage,
+        seed: _forestSeed,
+      );
+      _forestGameSignature = signature;
+    }
+    return _forestGame!;
+  }
+
+  Widget _forestChapterButton(
+    int chapter,
+    int currentChapter,
+    int selectedChapter,
+    String name,
+  ) {
+    final unlocked = chapter <= currentChapter;
+    final selected = chapter == selectedChapter;
+    return Tooltip(
+      message: unlocked ? 'Ver $name' : '$name ainda não descoberta',
+      child: Semantics(
+        button: true,
+        enabled: unlocked,
+        label: name,
+        child: SizedBox(
+          height: 32,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: unlocked
+                ? () {
+                    setState(() => _forestChapterView = chapter);
+                  }
+                : null,
+            child: CustomPaint(
+              painter: _WaystonePainter(
+                selected: selected,
+                disabled: !unlocked,
+              ),
+              child: Center(
+                child: unlocked
+                    ? Text(
+                        '$chapter',
+                        style: TextStyle(
+                          color: selected ? _gold : _leaf,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.lock_outline,
+                        size: 13,
+                        color: Color(0xff817966),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _forestScene(ForestGame game) =>
+      GameWidget(key: ObjectKey(game), game: game);
+
+  Widget _buildLevels() => LayoutBuilder(
+    builder: (context, box) {
+      const chapterNames = [
+        'Clareira do Sussurro',
+        'Bosque das Lanternas',
+        'Vale das Brumas',
+        'Santuário Lunar',
+      ];
+      final levelsPerRow = box.maxWidth >= 760 && box.maxHeight < 520 ? 10 : 5;
+      final tileHeight = ((box.maxHeight - 180) / 8)
+          .clamp(28.0, 44.0)
+          .toDouble();
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Mapa dos níveis',
+              style: TextStyle(
+                color: _ink,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$_completed de $_levelCount níveis despertos · ↻ reinicia uma fase',
+              style: const TextStyle(color: _leaf, fontSize: 12),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Column(
+                children: [
+                  for (var chapter = 0; chapter < 4; chapter++)
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'CAPÍTULO ${chapter + 1}  ·  ${chapterNames[chapter]}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: _gold,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                _completed >= (chapter + 1) * 10
+                                    ? Icons.check_circle_outline
+                                    : _completed >= chapter * 10
+                                    ? Icons.auto_awesome
+                                    : Icons.lock_outline,
+                                size: 15,
+                                color: _completed >= chapter * 10
+                                    ? _leaf
+                                    : _line,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          for (
+                            var row = 0;
+                            row < 10 ~/ levelsPerRow;
+                            row++
+                          ) ...[
+                            SizedBox(
+                              height: tileHeight,
+                              child: Row(
+                                children: [
+                                  for (
+                                    var column = 0;
+                                    column < levelsPerRow;
+                                    column++
+                                  )
+                                    Expanded(
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          right: column == levelsPerRow - 1
+                                              ? 0
+                                              : 5,
+                                        ),
+                                        child: _levelTile(
+                                          chapter * 10 +
+                                              row * levelsPerRow +
+                                              column,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (row < 10 ~/ levelsPerRow - 1)
+                              const SizedBox(height: 4),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _levelTile(int index) {
+    final unlocked = index <= _completed;
+    final done = _revealed.contains(index);
+    final current = index == _activeLevel;
+    return Container(
+      decoration: BoxDecoration(
+        color: current ? const Color(0xff293a33) : _panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: current ? _gold : _line,
+          width: current ? 1.3 : .8,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: unlocked ? () => _openLevel(index) : null,
+              child: Center(
+                child: Text(
+                  '${index + 1}',
+                  style: TextStyle(
+                    color: done
+                        ? _leaf
+                        : unlocked
+                        ? _ink
+                        : _line,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: unlocked
+                ? 'Reiniciar nível ${index + 1}'
+                : 'Nível bloqueado',
+            onPressed: unlocked ? () => _openLevel(index, restart: true) : null,
+            visualDensity: VisualDensity.compact,
+            iconSize: 17,
+            color: _gold,
+            disabledColor: _line,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 30),
+            icon: const Icon(Icons.restart_alt),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WoodenPlaquePainter extends CustomPainter {
+  const _WoodenPlaquePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final outer = Path()
+      ..moveTo(8, 0)
+      ..lineTo(size.width - 8, 0)
+      ..lineTo(size.width, 8)
+      ..lineTo(size.width, size.height - 8)
+      ..lineTo(size.width - 8, size.height)
+      ..lineTo(8, size.height)
+      ..lineTo(0, size.height - 8)
+      ..lineTo(0, 8)
+      ..close();
+    canvas.drawShadow(outer, const Color(0xaa000000), 9, true);
+    final fill = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xf03a3026), Color(0xf0272921)],
+      ).createShader(bounds);
+    canvas.drawPath(outer, fill);
+    canvas.drawPath(
+      outer,
+      Paint()
+        ..color = const Color(0xff806c49)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+
+    final inset = Path()
+      ..moveTo(10, 5)
+      ..lineTo(size.width - 10, 5)
+      ..lineTo(size.width - 5, 10)
+      ..lineTo(size.width - 5, size.height - 10)
+      ..lineTo(size.width - 10, size.height - 5)
+      ..lineTo(10, size.height - 5)
+      ..lineTo(5, size.height - 10)
+      ..lineTo(5, 10)
+      ..close();
+    canvas.drawPath(
+      inset,
+      Paint()
+        ..color = const Color(0x556f8257)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8,
+    );
+    final grain = Paint()..color = const Color(0x997e6845);
+    for (final point in <Offset>[
+      const Offset(7, 7),
+      Offset(size.width - 7, 7),
+      Offset(7, size.height - 7),
+      Offset(size.width - 7, size.height - 7),
+    ]) {
+      canvas.drawRect(Rect.fromLTWH(point.dx, point.dy, 2, 2), grain);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WoodenPlaquePainter oldDelegate) => false;
+}
+
+class _WaystonePainter extends CustomPainter {
+  const _WaystonePainter({this.selected = false, this.disabled = false});
+
+  final bool selected;
+  final bool disabled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final cut = math.min(5.0, size.height / 4);
+    final stone = Path()
+      ..moveTo(cut, 0)
+      ..lineTo(size.width - cut, 0)
+      ..lineTo(size.width, cut)
+      ..lineTo(size.width, size.height - cut)
+      ..lineTo(size.width - cut, size.height)
+      ..lineTo(cut, size.height)
+      ..lineTo(0, size.height - cut)
+      ..lineTo(0, cut)
+      ..close();
+    final color = disabled
+        ? const Color(0xff302f29)
+        : selected
+        ? const Color(0xff4d5d40)
+        : const Color(0xff39332b);
+    canvas.drawShadow(stone, const Color(0x99000000), selected ? 3 : 1, true);
+    canvas.drawPath(stone, Paint()..color = color);
+    canvas.drawPath(
+      stone,
+      Paint()
+        ..color = disabled
+            ? const Color(0xff575144)
+            : selected
+            ? const Color(0xffc5aa70)
+            : const Color(0xff776548)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = selected ? 1.4 : 1,
+    );
+    canvas.drawLine(
+      Offset(cut + 2, 3),
+      Offset(size.width - cut - 2, 3),
+      Paint()
+        ..color = const Color(0x559f936e)
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaystonePainter oldDelegate) =>
+      oldDelegate.selected != selected || oldDelegate.disabled != disabled;
+}
+
+class _GrowthMeterPainter extends CustomPainter {
+  const _GrowthMeterPainter(this.progress);
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final outer = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(2),
+    );
+    canvas.drawRRect(outer, Paint()..color = const Color(0xff171c17));
+    canvas.drawRRect(
+      outer,
+      Paint()
+        ..color = const Color(0xff726247)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    final inner = Rect.fromLTWH(
+      2,
+      2,
+      math.max(0, size.width - 4) * progress.clamp(0, 1),
+      math.max(0, size.height - 4),
+    );
+    canvas.drawRect(inner, Paint()..color = const Color(0xffbba36b));
+    for (var segment = 1; segment < 10; segment++) {
+      final x = 2 + (size.width - 4) * segment / 10;
+      canvas.drawLine(
+        Offset(x, 1),
+        Offset(x, size.height - 1),
+        Paint()..color = const Color(0x88564b36),
+      );
+    }
+    if (progress > 0) {
+      final glintX = inner.right - 2;
+      canvas.drawRect(
+        Rect.fromLTWH(glintX, 2, 2, math.max(1, size.height - 4)),
+        Paint()..color = const Color(0xffe1ce91),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GrowthMeterPainter oldDelegate) =>
+      oldDelegate.progress != progress;
+}
