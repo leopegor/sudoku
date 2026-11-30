@@ -1,13 +1,20 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flame/game.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ad_mob_service.dart';
 import 'forest_painter.dart';
 
-void main() => runApp(const SudokuForestApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const SudokuForestApp());
+  unawaited(AdMobService.instance.initialize());
+}
 
 const _ink = Color(0xffe7e8d9);
 const _paper = Color(0xff10171c);
@@ -75,6 +82,9 @@ class ForestGamePage extends StatefulWidget {
 
 class _ForestGamePageState extends State<ForestGamePage> {
   static const _levelCount = 40;
+  static const _maxPlays = 5;
+  static const _playRefill = Duration(minutes: 30);
+  static const _maxAdRefillsPerDay = 2;
   static const _levelOneTutorial =
       'Preencha cada linha, coluna e bloco 3×3 com 1 a 9, sem repetir. '
       'Toque numa casa vazia, escolha um número e use Conferir ao terminar.';
@@ -484,6 +494,12 @@ class _ForestGamePageState extends State<ForestGamePage> {
   bool _stageComplete = false;
   bool _noteMode = false;
   String? _message;
+  int _plays = _maxPlays;
+  DateTime? _nextPlayAt;
+  bool _sessionStarted = false;
+  bool _rewardInProgress = false;
+  int _adRefillsToday = 0;
+  Timer? _energyTimer;
 
   String get _currentMageText => _activeLevel == 0
       ? _levelOneTutorial
@@ -493,6 +509,16 @@ class _ForestGamePageState extends State<ForestGamePage> {
   void initState() {
     super.initState();
     _load();
+    _energyTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refreshPlays(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _energyTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -507,6 +533,13 @@ class _ForestGamePageState extends State<ForestGamePage> {
           .clamp(0, _levelCount)
           .toInt();
       _activeLevel = _completed.clamp(0, _levelCount - 1).toInt();
+      _plays = prefs.getInt('forest.plays') ?? _maxPlays;
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      _adRefillsToday = prefs.getString('forest.playAds.day') == today
+          ? (prefs.getInt('forest.playAds.count') ?? 0)
+          : 0;
+      final next = prefs.getString('forest.nextPlayAt');
+      _nextPlayAt = next == null ? null : DateTime.tryParse(next)?.toLocal();
       final savedRevealed =
           prefs.getStringList('forest.revealed')?.map(int.parse) ??
           const <int>[];
@@ -522,8 +555,31 @@ class _ForestGamePageState extends State<ForestGamePage> {
       for (var i = 0; i < 81; i++) {
         _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
       }
+      _sessionStarted = prefs.getBool('forest.sessionStarted') ?? false;
+      if (_sessionStarted) {
+        _activeLevel = prefs.getInt('forest.draftLevel') ?? _activeLevel;
+        final draft = prefs.getStringList('forest.draftGrid');
+        final savedNotes = prefs.getStringList('forest.draftNotes');
+        if (draft?.length == 81) {
+          for (var i = 0; i < 81; i++) {
+            _grid[i] = int.tryParse(draft![i]) ?? _grid[i];
+            _notes[i].addAll(
+              savedNotes != null && i < savedNotes.length
+                  ? savedNotes[i]
+                        .split(',')
+                        .where((s) => s.isNotEmpty)
+                        .map(int.parse)
+                  : const <int>[],
+            );
+          }
+          _tab = 0;
+        } else {
+          _sessionStarted = false;
+        }
+      }
       _loaded = true;
     });
+    await _refreshPlays();
   }
 
   Future<void> _save() async {
@@ -534,6 +590,169 @@ class _ForestGamePageState extends State<ForestGamePage> {
       'forest.revealed',
       _revealed.map((e) => '$e').toList(),
     );
+    await prefs.setInt('forest.plays', _plays);
+    if (_nextPlayAt == null) {
+      await prefs.remove('forest.nextPlayAt');
+    } else {
+      await prefs.setString(
+        'forest.nextPlayAt',
+        _nextPlayAt!.toUtc().toIso8601String(),
+      );
+    }
+    await prefs.setBool('forest.sessionStarted', _sessionStarted);
+    if (_sessionStarted) {
+      await prefs.setInt('forest.draftLevel', _activeLevel);
+      await prefs.setStringList(
+        'forest.draftGrid',
+        _grid.map((v) => '$v').toList(),
+      );
+      await prefs.setStringList(
+        'forest.draftNotes',
+        _notes.map((n) => n.join(',')).toList(),
+      );
+    } else {
+      await prefs.remove('forest.draftGrid');
+      await prefs.remove('forest.draftNotes');
+    }
+  }
+
+  Future<void> _refreshPlays() async {
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    while (_plays < _maxPlays &&
+        _nextPlayAt != null &&
+        !now.isBefore(_nextPlayAt!)) {
+      _plays++;
+      _nextPlayAt = _plays < _maxPlays ? _nextPlayAt!.add(_playRefill) : null;
+    }
+    if (_plays >= _maxPlays) _nextPlayAt = null;
+    if (mounted) setState(() {});
+    await prefs.setInt('forest.plays', _plays);
+    if (_nextPlayAt == null) {
+      await prefs.remove('forest.nextPlayAt');
+    } else {
+      await prefs.setString(
+        'forest.nextPlayAt',
+        _nextPlayAt!.toUtc().toIso8601String(),
+      );
+    }
+  }
+
+  Future<bool> _spendPlay() async {
+    await _refreshPlays();
+    if (_plays <= 0) return false;
+    setState(() {
+      _plays--;
+      _nextPlayAt ??= DateTime.now().add(_playRefill);
+    });
+    await _save();
+    return true;
+  }
+
+  String get _playCountdown {
+    if (_plays >= _maxPlays || _nextPlayAt == null) return 'completo';
+    final left = _nextPlayAt!.difference(DateTime.now());
+    final minutes = math.max(0, left.inMinutes);
+    return '${minutes ~/ 60}h ${minutes % 60}m';
+  }
+
+  Future<void> _showPlaysDialog({bool hint = false}) async {
+    await _refreshPlays();
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xff1b2922),
+          title: Text(hint ? 'Suas jogadas acabaram' : 'Jogadas da floresta'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('⚡ $_plays/$_maxPlays jogadas disponíveis'),
+              const SizedBox(height: 8),
+              Text(
+                _plays >= _maxPlays
+                    ? 'Todas as jogadas estão prontas.'
+                    : 'Próxima jogada em $_playCountdown.',
+              ),
+              if (_plays == 0) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'Assista ao anúncio completo para receber 1 jogada. Limite: 2 por dia.',
+                ),
+                const SizedBox(height: 8),
+                ValueListenableBuilder<bool>(
+                  valueListenable: AdMobService.instance.playRefillReady,
+                  builder: (context, ready, _) => FilledButton.icon(
+                    onPressed:
+                        ready &&
+                            !_rewardInProgress &&
+                            _adRefillsToday < _maxAdRefillsPerDay
+                        ? () async {
+                            setDialogState(() => _rewardInProgress = true);
+                            final earned = await AdMobService.instance
+                                .showRewarded(RewardedPlacement.playRefill);
+                            if (!mounted) return;
+                            if (earned) {
+                              await _grantAdPlay();
+                              if (dialogContext.mounted) {
+                                Navigator.pop(dialogContext);
+                              }
+                            } else {
+                              setDialogState(() => _rewardInProgress = false);
+                            }
+                          }
+                        : null,
+                    icon: const Icon(Icons.play_circle_outline),
+                    label: Text(
+                      _rewardInProgress
+                          ? 'Carregando…'
+                          : _adRefillsToday >= _maxAdRefillsPerDay
+                          ? 'Limite diário atingido'
+                          : ready
+                          ? 'Assistir anúncio · +1 jogada'
+                          : 'Anúncio carregando…',
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _grantAdPlay() async {
+    final prefs = await SharedPreferences.getInstance();
+    final day = DateTime.now().toIso8601String().substring(0, 10);
+    final savedDay = prefs.getString('forest.playAds.day');
+    final count = savedDay == day
+        ? (prefs.getInt('forest.playAds.count') ?? 0)
+        : 0;
+    if (count >= _maxAdRefillsPerDay) {
+      if (mounted) {
+        setState(
+          () => _message = 'Você já recebeu 2 jogadas por anúncio hoje.',
+        );
+      }
+      return;
+    }
+    setState(() {
+      _plays = math.min(_maxPlays, _plays + 1);
+      if (_plays == _maxPlays) _nextPlayAt = null;
+    });
+    await prefs.setString('forest.playAds.day', day);
+    await prefs.setInt('forest.playAds.count', count + 1);
+    _adRefillsToday = count + 1;
+    await _save();
   }
 
   void _enter(int n) {
@@ -554,26 +773,81 @@ class _ForestGamePageState extends State<ForestGamePage> {
       if (n != 0) _notes[_selected].clear();
       _message = null;
     });
+    unawaited(_save());
   }
 
-  void _hint() {
+  Future<void> _requestHintWithAd() async {
     if (_stageComplete) return;
-    var target = _selected;
+    final target = _selected;
     if (target < 0 || _grid[target] != 0 || _isGiven(_sourceIndex(target))) {
-      target = _grid.indexWhere((value) => value == 0);
-    }
-    if (target < 0) {
-      setState(() => _message = 'Não há casas vazias para preencher.');
+      setState(
+        () => _message = 'Selecione uma casa vazia para ver as possibilidades.',
+      );
       return;
     }
-    final value = _stageValue(target);
+    final earned = await AdMobService.instance.showRewarded(
+      RewardedPlacement.hint,
+    );
+    if (!mounted) return;
+    if (!earned) {
+      setState(
+        () =>
+            _message = 'A dica só é liberada após concluir o anúncio premiado.',
+      );
+      return;
+    }
+    _applyCandidateHint(target);
+  }
+
+  void _applyCandidateHint(int target) {
+    if (_stageComplete || target < 0 || _grid[target] != 0) return;
+    final candidates = _candidatesFor(target);
     setState(() {
-      _grid[target] = value;
-      _notes[target].clear();
-      _selected = target;
-      _message =
-          'Dica gratuita: $value na linha ${target ~/ 9 + 1}, coluna ${target % 9 + 1}.';
+      _notes[target]
+        ..clear()
+        ..addAll(candidates);
+      _message = candidates.isEmpty
+          ? 'Nenhuma possibilidade disponível nesta casa.'
+          : 'Possibilidades anotadas: ${candidates.join(', ')}.';
     });
+    unawaited(_save());
+  }
+
+  void _fillBoardForDevelopment() {
+    if (_stageComplete) return;
+    setState(() {
+      for (var i = 0; i < 81; i++) {
+        _grid[i] = _stageValue(i);
+        _notes[i].clear();
+      }
+      _noteMode = false;
+      _message =
+          'Grade preenchida para teste. Toque em Conferir para concluir.';
+    });
+  }
+
+  Set<int> _candidatesFor(int index) {
+    final row = index ~/ 9;
+    final column = index % 9;
+    final excluded = <int>{};
+
+    for (var i = 0; i < 9; i++) {
+      final rowValue = _grid[row * 9 + i];
+      final columnValue = _grid[i * 9 + column];
+      if (rowValue != 0) excluded.add(rowValue);
+      if (columnValue != 0) excluded.add(columnValue);
+    }
+
+    final boxTop = (row ~/ 3) * 3;
+    final boxLeft = (column ~/ 3) * 3;
+    for (var boxRow = boxTop; boxRow < boxTop + 3; boxRow++) {
+      for (var boxColumn = boxLeft; boxColumn < boxLeft + 3; boxColumn++) {
+        final value = _grid[boxRow * 9 + boxColumn];
+        if (value != 0) excluded.add(value);
+      }
+    }
+
+    return <int>{1, 2, 3, 4, 5, 6, 7, 8, 9}..removeAll(excluded);
   }
 
   int _sourceIndex(int index) {
@@ -590,8 +864,25 @@ class _ForestGamePageState extends State<ForestGamePage> {
   int _stageValue(int i) =>
       ((_solution[_sourceIndex(i)] - 1 + _activeLevel) % 9) + 1;
 
-  void _openLevel(int level, {bool restart = false}) {
+  Future<void> _openLevel(int level, {bool restart = false}) async {
     if (level < 0 || level >= _levelCount || level > _completed) return;
+    final resuming = _sessionStarted && _activeLevel == level && !restart;
+    if (!resuming &&
+        !_stageComplete &&
+        _sessionStarted &&
+        _activeLevel != level) {
+      setState(
+        () => _message =
+            'Conclua ou abandone a fase atual antes de iniciar outra.',
+      );
+      return;
+    }
+    if (!resuming) {
+      if (!await _spendPlay()) {
+        await _showPlaysDialog();
+        return;
+      }
+    }
     setState(() {
       _activeLevel = level;
       for (var i = 0; i < 81; i++) {
@@ -601,25 +892,37 @@ class _ForestGamePageState extends State<ForestGamePage> {
       _selected = -1;
       _noteMode = false;
       _stageComplete = false;
+      _sessionStarted = true;
       _message = restart ? 'Fase reiniciada. Respire e tente novamente.' : null;
       _tab = 0;
     });
+    await _save();
   }
 
   Future<void> _check() async {
     if (_stageComplete) return;
+    if (_grid.contains(0)) {
+      setState(() => _message = 'Preencha todas as casas antes de conferir.');
+      return;
+    }
     if (_grid.asMap().entries.any((e) => e.value != _stageValue(e.key))) {
+      if (!await _spendPlay()) {
+        await _showPlaysDialog();
+        return;
+      }
       setState(
         () => _message =
-            'Ainda há números para revisar. Cada casa precisa estar correta.',
+            'Ainda há números para revisar. Uma jogada foi consumida.',
       );
       return;
     }
     if (_revealed.contains(_activeLevel)) {
       setState(() {
         _stageComplete = true;
+        _sessionStarted = false;
         _message = 'Esta fase já foi concluída. O progresso da floresta foi preservado.';
       });
+      await _save();
       return;
     }
     final previousChapter = ForestProgression.chapterFor(_completed);
@@ -631,6 +934,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
         _forestChapterView = 0;
       }
       _stageComplete = true;
+      _sessionStarted = false;
       _message = 'Desafio concluído! Uma nova vida chegou à floresta.';
     });
     await _save();
@@ -639,19 +943,11 @@ class _ForestGamePageState extends State<ForestGamePage> {
   void _newChallenge() {
     // Rotations and digit remapping are intentionally kept deterministic. Each
     // completed stage has its own stable id and can award forest growth once.
-    setState(() {
-      if (_activeLevel + 1 < _levelCount && _revealed.contains(_activeLevel)) {
-        _activeLevel++;
-      }
-      for (var i = 0; i < 81; i++) {
-        _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
-        _notes[i].clear();
-      }
-      _selected = -1;
-      _noteMode = false;
-      _stageComplete = false;
-      _message = 'Novo desafio iniciado. Resolva o tabuleiro para cultivar.';
-    });
+    final next =
+        _activeLevel + 1 < _levelCount && _revealed.contains(_activeLevel)
+        ? _activeLevel + 1
+        : _activeLevel;
+    unawaited(_openLevel(next));
   }
 
   @override
@@ -684,9 +980,10 @@ class _ForestGamePageState extends State<ForestGamePage> {
                 ),
                 const SizedBox(height: 2),
                 const Text(
-                  'Silencie a mente. Encontre o caminho.',
+                  'Toque numa casa vazia e escolha um número.',
                   maxLines: 1,
-                  style: TextStyle(color: Color(0xffaab4a0), fontSize: 12),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Color(0xffc7c8b4), fontSize: 12),
                 ),
               ],
             ),
@@ -731,7 +1028,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
         );
       }
       final maxBoard = math
-          .min(box.maxWidth - 24, box.maxHeight - 260)
+          .min(box.maxWidth - 24, box.maxHeight - (kDebugMode ? 338 : 300))
           .clamp(0.0, 520.0)
           .toDouble();
       return Padding(
@@ -802,6 +1099,35 @@ class _ForestGamePageState extends State<ForestGamePage> {
         ),
       ),
       const SizedBox(height: 6),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              _noteMode ? Icons.edit_note : Icons.touch_app_outlined,
+              color: _noteMode ? _gold : _leaf,
+              size: 15,
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                _noteMode
+                    ? 'LÁPIS · toque nos números para marcar ou remover'
+                    : 'ESCOLHA UM NÚMERO',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: _noteMode ? _gold : _leaf,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .6,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
       Row(
         children: [
           for (var n = 1; n <= 9; n++)
@@ -821,60 +1147,129 @@ class _ForestGamePageState extends State<ForestGamePage> {
               ),
             ),
           ),
-          const SizedBox(width: 5),
-          SizedBox(
-            width: compact ? 42 : 48,
-            height: compact ? 38 : 46,
-            child: Tooltip(
-              message: _noteMode
-                  ? 'Desativar anotações'
-                  : 'Ativar anotações a lápis',
-              child: OutlinedButton(
-                onPressed: _stageComplete
-                    ? null
-                    : () => setState(() => _noteMode = !_noteMode),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _noteMode ? _gold : _ink,
-                  side: BorderSide(color: _noteMode ? _gold : _line),
-                  backgroundColor: _noteMode
-                      ? const Color(0xff46513a)
-                      : Colors.transparent,
-                ),
-                child: const Icon(Icons.edit_note, size: 19),
-              ),
-            ),
-          ),
-          const SizedBox(width: 5),
-          SizedBox(
-            width: compact ? 42 : 48,
-            height: compact ? 38 : 46,
-            child: Tooltip(
-              message: 'Dica gratuita, sem limite',
-              child: OutlinedButton(
-                onPressed: _stageComplete ? null : _hint,
-                child: const Icon(Icons.lightbulb_outline, size: 18),
-              ),
-            ),
-          ),
-          const SizedBox(width: 5),
-          SizedBox(
-            width: compact ? 42 : 48,
-            height: compact ? 38 : 46,
-            child: Tooltip(
-              message: _stageComplete ? 'Próxima fase' : 'Apagar número',
-              child: OutlinedButton(
-                onPressed: _stageComplete ? _newChallenge : () => _enter(0),
-                child: Icon(
-                  _stageComplete
-                      ? Icons.navigate_next
-                      : Icons.backspace_outlined,
-                  size: 18,
+          const SizedBox(width: 8),
+          Expanded(
+            child: SizedBox(
+              height: compact ? 38 : 46,
+              child: Tooltip(
+                message: 'Assista ao anúncio premiado para anotar as possibilidades da casa selecionada',
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: AdMobService.instance.hintReady,
+                  builder: (context, ready, _) => FilledButton.icon(
+                    onPressed: _stageComplete || !ready
+                        ? null
+                        : _requestHintWithAd,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xffe2bf69),
+                      foregroundColor: const Color(0xff30291d),
+                      disabledBackgroundColor: const Color(0xff776c52),
+                      disabledForegroundColor: const Color(0xffd8d0bd),
+                      elevation: 3,
+                      shadowColor: const Color(0x88775b25),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: const BorderSide(color: Color(0xffffe6a0)),
+                      ),
+                    ),
+                    icon: const Icon(Icons.lightbulb, size: 17),
+                    label: Text(
+                      ready ? 'Ver anúncio · Dica' : 'Dica · anúncio…',
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ],
       ),
+      const SizedBox(height: 5),
+      Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: compact ? 36 : 42,
+              child: Tooltip(
+                message: _noteMode
+                    ? 'Desativar anotações a lápis'
+                    : 'Ativar anotações a lápis',
+                child: OutlinedButton.icon(
+                  onPressed: _stageComplete
+                      ? null
+                      : () => setState(() => _noteMode = !_noteMode),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _noteMode ? _gold : _ink,
+                    side: BorderSide(
+                      color: _noteMode ? _gold : const Color(0xff68746a),
+                      width: _noteMode ? 1.5 : 1,
+                    ),
+                    backgroundColor: _noteMode
+                        ? const Color(0xff384b37)
+                        : const Color(0xff202d28),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                  ),
+                  icon: const Icon(Icons.edit_note, size: 18),
+                  label: Text(_noteMode ? 'Anotando' : 'Anotar'),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: SizedBox(
+              height: compact ? 36 : 42,
+              child: OutlinedButton.icon(
+                onPressed: _stageComplete ? _newChallenge : () => _enter(0),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _stageComplete ? _gold : _ink,
+                  side: BorderSide(
+                    color: _stageComplete ? _gold : const Color(0xff68746a),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                ),
+                icon: Icon(
+                  _stageComplete
+                      ? Icons.navigate_next
+                      : Icons.backspace_outlined,
+                  size: 17,
+                ),
+                label: Text(_stageComplete ? 'Próxima fase' : 'Apagar'),
+              ),
+            ),
+          ),
+        ],
+      ),
+      if (kDebugMode) ...[
+        const SizedBox(height: 4),
+        SizedBox(
+          width: double.infinity,
+          height: compact ? 32 : 36,
+          child: Tooltip(
+            message: 'Preenche a solução para testar a conclusão da fase.',
+            child: OutlinedButton.icon(
+              onPressed: _stageComplete ? null : _fillBoardForDevelopment,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xffc1b08a),
+                disabledForegroundColor: const Color(0xff85877a),
+                side: const BorderSide(color: Color(0xff756747)),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ),
+              icon: const Icon(Icons.auto_fix_high, size: 16),
+              label: const Text('Preencher tudo'),
+            ),
+          ),
+        ),
+      ],
       if (_message != null)
         Padding(
           padding: const EdgeInsets.only(top: 4),
@@ -1126,6 +1521,18 @@ class _ForestGamePageState extends State<ForestGamePage> {
                               icon: Icons.auto_awesome_mosaic_outlined,
                               onTap: () => setState(() => _tab = 2),
                             ),
+                            ValueListenableBuilder<bool>(
+                              valueListenable:
+                                  AdMobService.instance.privacyOptionsRequired,
+                              builder: (context, required, _) => required
+                                  ? _forestActionControl(
+                                      tooltip: 'Privacidade dos anúncios',
+                                      icon: Icons.privacy_tip_outlined,
+                                      onTap: () => AdMobService.instance
+                                          .showPrivacyOptions(),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -1175,7 +1582,21 @@ class _ForestGamePageState extends State<ForestGamePage> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _forestGrowthMeter(progress),
-                              const SizedBox(height: 5),
+                              const SizedBox(height: 4),
+                              InkWell(
+                                onTap: () => _showPlaysDialog(),
+                                child: Text(
+                                  '⚡ $_plays/$_maxPlays jogadas  ·  ${_plays >= _maxPlays ? 'completo' : 'próxima em $_playCountdown'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xffffd77f),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
                               Text(
                                 isPastChapter
                                     ? 'Capítulo florescido · 10 de 10 fases'
