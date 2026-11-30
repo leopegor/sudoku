@@ -467,6 +467,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
   };
 
   final List<int> _grid = List<int>.from(_puzzle);
+  final List<Set<int>> _notes = List<Set<int>>.generate(81, (_) => <int>{});
   final Set<int> _revealed = <int>{};
   int _completed = 0;
   int _activeLevel = 0;
@@ -481,6 +482,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
   double _forestTrackpadStartZoom = 1;
   bool _loaded = false;
   bool _stageComplete = false;
+  bool _noteMode = false;
   String? _message;
 
   String get _currentMageText => _activeLevel == 0
@@ -538,8 +540,18 @@ class _ForestGamePageState extends State<ForestGamePage> {
     if (_stageComplete) return;
     if (_selected < 0) return;
     if (_isGiven(_sourceIndex(_selected))) return;
+    if (_noteMode && n != 0 && _grid[_selected] != 0) {
+      setState(() => _message = 'Apague o número para anotar nesta casa.');
+      return;
+    }
     setState(() {
+      if (_noteMode && n != 0) {
+        if (!_notes[_selected].add(n)) _notes[_selected].remove(n);
+        _message = null;
+        return;
+      }
       _grid[_selected] = n;
+      if (n != 0) _notes[_selected].clear();
       _message = null;
     });
   }
@@ -557,6 +569,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
     final value = _stageValue(target);
     setState(() {
       _grid[target] = value;
+      _notes[target].clear();
       _selected = target;
       _message =
           'Dica gratuita: $value na linha ${target ~/ 9 + 1}, coluna ${target % 9 + 1}.';
@@ -583,8 +596,10 @@ class _ForestGamePageState extends State<ForestGamePage> {
       _activeLevel = level;
       for (var i = 0; i < 81; i++) {
         _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
+        _notes[i].clear();
       }
       _selected = -1;
+      _noteMode = false;
       _stageComplete = false;
       _message = restart ? 'Fase reiniciada. Respire e tente novamente.' : null;
       _tab = 0;
@@ -630,8 +645,10 @@ class _ForestGamePageState extends State<ForestGamePage> {
       }
       for (var i = 0; i < 81; i++) {
         _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
+        _notes[i].clear();
       }
       _selected = -1;
+      _noteMode = false;
       _stageComplete = false;
       _message = 'Novo desafio iniciado. Resolva o tabuleiro para cultivar.';
     });
@@ -809,6 +826,29 @@ class _ForestGamePageState extends State<ForestGamePage> {
             width: compact ? 42 : 48,
             height: compact ? 38 : 46,
             child: Tooltip(
+              message: _noteMode
+                  ? 'Desativar anotações'
+                  : 'Ativar anotações a lápis',
+              child: OutlinedButton(
+                onPressed: _stageComplete
+                    ? null
+                    : () => setState(() => _noteMode = !_noteMode),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _noteMode ? _gold : _ink,
+                  side: BorderSide(color: _noteMode ? _gold : _line),
+                  backgroundColor: _noteMode
+                      ? const Color(0xff46513a)
+                      : Colors.transparent,
+                ),
+                child: const Icon(Icons.edit_note, size: 19),
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+          SizedBox(
+            width: compact ? 42 : 48,
+            height: compact ? 38 : 46,
+            child: Tooltip(
               message: 'Dica gratuita, sem limite',
               child: OutlinedButton(
                 onPressed: _stageComplete ? null : _hint,
@@ -925,17 +965,22 @@ class _ForestGamePageState extends State<ForestGamePage> {
               ),
             ),
             alignment: Alignment.center,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                _grid[i] == 0 ? '' : '${_grid[i]}',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: fixed ? FontWeight.w800 : FontWeight.w500,
-                  color: fixed ? _ink : _leaf,
-                ),
-              ),
-            ),
+            child: _grid[i] != 0
+                ? FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${_grid[i]}',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: fixed ? FontWeight.w800 : FontWeight.w500,
+                        color: fixed ? _ink : _leaf,
+                      ),
+                    ),
+                  )
+                : CustomPaint(
+                    size: Size.infinite,
+                    painter: _CellNotesPainter(Set<int>.of(_notes[i])),
+                  ),
           ),
         );
       },
@@ -1705,6 +1750,48 @@ class _ForestGamePageState extends State<ForestGamePage> {
       ),
     );
   }
+}
+
+class _CellNotesPainter extends CustomPainter {
+  const _CellNotesPainter(this.notes);
+
+  final Set<int> notes;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (notes.isEmpty || size.isEmpty) return;
+    final cellWidth = size.width / 3;
+    final cellHeight = size.height / 3;
+    final fontSize = math.min(cellWidth, cellHeight) * .68;
+    for (final value in notes) {
+      final row = (value - 1) ~/ 3;
+      final column = (value - 1) % 3;
+      final label = TextPainter(
+        text: TextSpan(
+          text: '$value',
+          style: TextStyle(
+            color: const Color(0xffc8c9ad),
+            fontSize: fontSize,
+            height: 1,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: cellWidth);
+      label.paint(
+        canvas,
+        Offset(
+          column * cellWidth + (cellWidth - label.width) / 2,
+          row * cellHeight + (cellHeight - label.height) / 2,
+        ),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CellNotesPainter oldDelegate) =>
+      oldDelegate.notes.length != notes.length ||
+      !oldDelegate.notes.containsAll(notes);
 }
 
 class _MageSpeechBubblePainter extends CustomPainter {
