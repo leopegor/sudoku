@@ -290,8 +290,11 @@ class ForestMapGenerator {
     if (chunkX != 0) return;
     for (var localLevel = 0; localLevel < 10; localLevel++) {
       final globalRow = 1 + (9 - localLevel) * 3;
-      if (globalRow ~/ 14 != chunkY) continue;
-      final row = globalRow % 14;
+      // A badge centered on the final tile row extends past the chunk edge.
+      // Assign it to the following chunk so that its terrain cannot paint over it.
+      final drawChunkY = globalRow ~/ 14 + (globalRow % 14 == 13 ? 1 : 0);
+      if (drawChunkY != chunkY) continue;
+      final row = globalRow - chunkY * 14;
       final column = _pathCenter(row);
       final levelNumber = (chapter - 1) * 10 + localLevel + 1;
       final state = levelNumber - 1 < completed
@@ -313,24 +316,24 @@ class ForestMapGenerator {
       );
       if (state == 1) {
         final heroOnRight = column <= 10;
-        final heroX = column * 16.0 + (heroOnRight ? 24 : -31);
+        final heroX = column * 16.0 + (heroOnRight ? 24 : -36);
         out.add(
           ForestPlacement(
             ForestAsset.hero,
             heroX,
-            row * 16.0 - 8,
-            24,
-            32,
+            row * 16.0 - 12,
+            28,
+            36,
             layer: 9,
           ),
         );
         out.add(
           ForestPlacement(
             ForestAsset.mage,
-            heroX + (heroOnRight ? 26 : -26),
-            row * 16.0 - 8,
-            24,
-            32,
+            heroX + (heroOnRight ? 30 : -30),
+            row * 16.0 - 12,
+            28,
+            36,
             layer: 10,
             speechText: phrase,
             speechOnRight: heroOnRight,
@@ -898,6 +901,9 @@ class ForestSceneComponent extends PositionComponent {
   }) : super(
          position: Vector2(chunkX * 320 - 160, chunkY * 224 - 112),
          size: Vector2(320, 224),
+         // Keep streamed chunks in a stable north-to-south draw order. Without
+         // this, chunks re-added while scrolling can cover edge level markers.
+         priority: chunkY,
        );
 
   final int completed;
@@ -909,11 +915,18 @@ class ForestSceneComponent extends PositionComponent {
   final int? seedOverride;
   final Map<ForestAsset, List<Sprite>> _sprites = {};
   late final List<ForestPlacement> _placements;
+  double _elapsed = 0;
 
   int get chapter => chapterOverride ?? ForestProgression.chapterFor(completed);
   int get stage => (stageOverride ?? ForestProgression.chapterStage(completed))
       .clamp(0, 10)
       .toInt();
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _elapsed += dt;
+  }
 
   @override
   Future<void> onLoad() async {
@@ -1023,7 +1036,18 @@ class ForestSceneComponent extends PositionComponent {
       }
       final sprites = _sprites[placement.asset]!;
       final sprite = sprites[placement.variant % sprites.length];
-      if (placement.asset == ForestAsset.mage) {
+      if (placement.asset == ForestAsset.tree) {
+        _renderSwayingTree(canvas, placement, sprite);
+      } else if (placement.asset == ForestAsset.hero) {
+        _renderBreathingHero(canvas, placement, sprite);
+      } else if (placement.asset == ForestAsset.lakeWater) {
+        sprite.render(
+          canvas,
+          position: placement.position,
+          size: placement.size,
+        );
+        _renderWaterGlint(canvas, placement);
+      } else if (placement.asset == ForestAsset.mage) {
         _renderMage(canvas, placement, sprite);
       } else {
         sprite.render(
@@ -1035,8 +1059,92 @@ class ForestSceneComponent extends PositionComponent {
     }
   }
 
+  void _renderSwayingTree(
+    Canvas canvas,
+    ForestPlacement placement,
+    Sprite sprite,
+  ) {
+    final pivot = Offset(
+      placement.position.x + placement.size.x / 2,
+      placement.position.y + placement.size.y,
+    );
+    final phase =
+        _forestHash(
+          placement.position.x.round(),
+          placement.position.y.round(),
+          chapter * 53,
+        ) %
+        628 /
+        100;
+    final angle = math.sin(_elapsed * 1.15 + phase) * 0.032;
+    canvas.save();
+    canvas.translate(pivot.dx, pivot.dy);
+    canvas.rotate(angle);
+    sprite.render(
+      canvas,
+      position: Vector2(-placement.size.x / 2, -placement.size.y),
+      size: placement.size,
+    );
+    canvas.restore();
+  }
+
+  void _renderBreathingHero(
+    Canvas canvas,
+    ForestPlacement placement,
+    Sprite sprite,
+  ) {
+    final phase =
+        _forestHash(
+          placement.position.x.round(),
+          placement.position.y.round(),
+          chapter * 131,
+        ) %
+        628 /
+        100;
+    final breath = 1 + math.sin(_elapsed * (math.pi * 2 / 3.4) + phase) * 0.018;
+    canvas.save();
+    canvas.translate(
+      placement.position.x + placement.size.x / 2,
+      placement.position.y + placement.size.y,
+    );
+    canvas.scale(1, breath);
+    sprite.render(
+      canvas,
+      position: Vector2(-placement.size.x / 2, -placement.size.y),
+      size: placement.size,
+    );
+    canvas.restore();
+  }
+
+  void _renderWaterGlint(Canvas canvas, ForestPlacement placement) {
+    final phase =
+        _forestHash(
+          placement.position.x.round(),
+          placement.position.y.round(),
+          chapter * 97,
+        ) %
+        628 /
+        100;
+    final wave = (_elapsed * 1.05 + phase) % (math.pi * 2);
+    final x = placement.position.x + 3 + (math.sin(wave) + 1) * 4.5;
+    final y = placement.position.y + 4 + (math.cos(wave * 0.7) + 1) * 3.5;
+    final opacity = (0.28 + (math.sin(wave) + 1) * 0.16).clamp(0.0, 0.65);
+    final paint = Paint()
+      ..color = Color.fromARGB((opacity * 255).round(), 182, 233, 221)
+      ..strokeWidth = 0.8
+      ..strokeCap = StrokeCap.square;
+    canvas.drawLine(Offset(x, y), Offset(x + 3, y), paint);
+    if (math.sin(wave + 2.1) > 0.82) {
+      canvas.drawLine(
+        Offset(placement.position.x + 10, placement.position.y + 12),
+        Offset(placement.position.x + 12, placement.position.y + 12),
+        paint,
+      );
+    }
+  }
+
   void _renderMage(Canvas canvas, ForestPlacement placement, Sprite sprite) {
-    sprite.render(canvas, position: placement.position, size: placement.size);
+    _renderIdleMage(canvas, placement, sprite);
     const maximumBubbleWidth = 112.0;
     final bubbleLeft = placement.speechOnRight
         ? placement.position.x + placement.size.x + 3
@@ -1109,6 +1217,40 @@ class ForestSceneComponent extends PositionComponent {
     );
   }
 
+  void _renderIdleMage(
+    Canvas canvas,
+    ForestPlacement placement,
+    Sprite sprite,
+  ) {
+    final phase =
+        _forestHash(
+          placement.position.x.round(),
+          placement.position.y.round(),
+          chapter * 173,
+        ) %
+        628 /
+        100;
+    final cycle = _elapsed * (math.pi * 2 / 3.8) + phase;
+    final breathing = 1 + math.sin(cycle) * 0.012;
+    final bob = math.sin(cycle + 0.8) * 0.45;
+    final sway = math.sin(cycle * 0.5) * 0.016;
+    final pivot = Offset(
+      placement.position.x + placement.size.x / 2,
+      placement.position.y + placement.size.y,
+    );
+
+    canvas.save();
+    canvas.translate(pivot.dx, pivot.dy + bob);
+    canvas.rotate(sway);
+    canvas.scale(1, breathing);
+    sprite.render(
+      canvas,
+      position: Vector2(-placement.size.x / 2, -placement.size.y),
+      size: placement.size,
+    );
+    canvas.restore();
+  }
+
   void _renderLevelNode(Canvas canvas, ForestPlacement placement) {
     final center = Offset(
       placement.position.x + placement.size.x / 2,
@@ -1124,48 +1266,121 @@ class ForestSceneComponent extends PositionComponent {
     final rim = completed || current
         ? const Color(0xffe4c77d)
         : const Color(0xff92917c);
-    final badge = Path()..addOval(Rect.fromCircle(center: center, radius: 12));
-    canvas.drawShadow(
-      badge,
-      current ? const Color(0xccd7b65e) : const Color(0xbb11140f),
-      current ? 5 : 2,
-      true,
-    );
-    canvas.drawCircle(center, 12, Paint()..color = const Color(0xff302d25));
-    canvas.drawCircle(center, 10.5, Paint()..color = rim);
-    canvas.drawCircle(center, 8.7, Paint()..color = fill);
-    canvas.drawCircle(
-      Offset(center.dx - 3, center.dy - 4),
-      1.4,
-      Paint()..color = const Color(0x99fff0bd),
-    );
+    final x = placement.position.x;
+    final y = placement.position.y;
+    if (current) {
+      _drawSteppedBadge(canvas, x - 1, y - 1, 28, const Color(0x5576e1ad));
+    }
+    _drawSteppedBadge(canvas, x + 1, y + 2, 26, const Color(0xbb11140f));
+    _drawSteppedBadge(canvas, x, y, 26, const Color(0xff302d25));
+    _drawSteppedBadge(canvas, x + 2, y + 2, 22, rim);
+    _drawSteppedBadge(canvas, x + 4, y + 4, 18, fill);
 
-    final label = TextPainter(
-      text: TextSpan(
-        text: '${placement.levelNumber}',
-        style: TextStyle(
-          color: const Color(0xfff7f0d9),
-          fontSize: placement.levelNumber! >= 10 ? 8.5 : 10,
-          fontWeight: FontWeight.w900,
-          shadows: const [Shadow(color: Color(0xaa211b13), blurRadius: 2)],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: 20);
-    label.paint(
-      canvas,
-      Offset(center.dx - label.width / 2, center.dy - label.height / 2 + 0.5),
-    );
+    final pixelPaint = Paint()..isAntiAlias = false;
+    // A short stepped bevel gives the stone badge a raised, pixel-art edge.
+    pixelPaint.color = completed || current
+        ? const Color(0xffffe6a4)
+        : const Color(0xffb2b09a);
+    canvas.drawRect(Rect.fromLTWH(x + 8, y + 5, 8, 1.5), pixelPaint);
+    canvas.drawRect(Rect.fromLTWH(x + 5, y + 8, 1.5, 7), pixelPaint);
+    pixelPaint.color = const Color(0x5530271f);
+    canvas.drawRect(Rect.fromLTWH(x + 8, y + 20, 10, 1.5), pixelPaint);
+
+    _drawPixelLevelNumber(canvas, center, placement.levelNumber!);
 
     if (completed) {
-      final star = TextPainter(
-        text: const TextSpan(
-          text: '✦',
-          style: TextStyle(color: Color(0xffffe39a), fontSize: 7),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      star.paint(canvas, Offset(center.dx + 7, center.dy - 12));
+      _drawPixelGlyph(
+        canvas,
+        const ['010', '111', '010'],
+        Offset(center.dx + 6, center.dy - 11),
+        1,
+        const Color(0xffffe39a),
+      );
     }
+  }
+
+  void _drawPixelLevelNumber(Canvas canvas, Offset center, int number) {
+    const digits = <String, List<String>>{
+      '0': ['111', '101', '101', '101', '111'],
+      '1': ['010', '110', '010', '010', '111'],
+      '2': ['111', '001', '111', '100', '111'],
+      '3': ['111', '001', '111', '001', '111'],
+      '4': ['101', '101', '111', '001', '001'],
+      '5': ['111', '100', '111', '001', '111'],
+      '6': ['111', '100', '111', '101', '111'],
+      '7': ['111', '001', '010', '010', '010'],
+      '8': ['111', '101', '111', '101', '111'],
+      '9': ['111', '101', '111', '001', '111'],
+    };
+    final text = '$number';
+    final pixel = text.length == 1 ? 1.5 : 1.2;
+    final gap = pixel;
+    final glyphWidth = 3 * pixel;
+    final totalWidth = text.length * glyphWidth + (text.length - 1) * gap;
+    final origin = Offset(center.dx - totalWidth / 2, center.dy - 2.5 * pixel);
+    for (var index = 0; index < text.length; index++) {
+      _drawPixelGlyph(
+        canvas,
+        digits[text[index]]!,
+        Offset(origin.dx + index * (glyphWidth + gap), origin.dy),
+        pixel,
+        const Color(0xfff7f0d9),
+      );
+    }
+  }
+
+  void _drawPixelGlyph(
+    Canvas canvas,
+    List<String> rows,
+    Offset origin,
+    double pixel,
+    Color color,
+  ) {
+    final paint = Paint()..isAntiAlias = false;
+    for (var row = 0; row < rows.length; row++) {
+      for (var column = 0; column < rows[row].length; column++) {
+        if (rows[row][column] != '1') continue;
+        final rect = Rect.fromLTWH(
+          origin.dx + column * pixel,
+          origin.dy + row * pixel,
+          pixel,
+          pixel,
+        );
+        paint.color = const Color(0xaa211b13);
+        canvas.drawRect(rect.shift(const Offset(.65, .65)), paint);
+        paint.color = color;
+        canvas.drawRect(rect, paint);
+      }
+    }
+  }
+
+  void _drawSteppedBadge(
+    Canvas canvas,
+    double x,
+    double y,
+    double size,
+    Color color,
+  ) {
+    final scale = size / 26;
+    final paint = Paint()
+      ..isAntiAlias = false
+      ..color = color;
+    canvas.drawRect(
+      Rect.fromLTWH(x + 6 * scale, y, 14 * scale, 2 * scale),
+      paint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(x + 2 * scale, y + 2 * scale, 22 * scale, 2 * scale),
+      paint,
+    );
+    canvas.drawRect(Rect.fromLTWH(x, y + 4 * scale, size, 18 * scale), paint);
+    canvas.drawRect(
+      Rect.fromLTWH(x + 2 * scale, y + 22 * scale, 22 * scale, 2 * scale),
+      paint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(x + 6 * scale, y + 24 * scale, 14 * scale, 2 * scale),
+      paint,
+    );
   }
 }
