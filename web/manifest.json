@@ -1,11 +1,11 @@
 {
-    "name": "projeto_sudoku",
-    "short_name": "projeto_sudoku",
+    "name": "Sudoku Hero",
+    "short_name": "Sudoku Hero",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Resolva Sudoku e explore uma floresta mágica.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

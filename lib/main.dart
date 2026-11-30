@@ -75,6 +75,9 @@ class ForestGamePage extends StatefulWidget {
 
 class _ForestGamePageState extends State<ForestGamePage> {
   static const _levelCount = 40;
+  static const _levelOneTutorial =
+      'Preencha cada linha, coluna e bloco 3×3 com 1 a 9, sem repetir. '
+      'Toque numa casa vazia, escolha um número e use Conferir ao terminar.';
   static const _wisdom = <({String text, String author, String source})>[
     (
       text: 'Todo caminho vasto começa no espaço tranquilo sob seus pés.',
@@ -469,15 +472,20 @@ class _ForestGamePageState extends State<ForestGamePage> {
   int _activeLevel = 0;
   int _forestChapterView = 0;
   int _selected = -1;
-  int _tab = 0;
+  int _tab = 1;
   int _forestSeed = 0;
   ForestGame? _forestGame;
-  (int, int, int)? _forestGameSignature;
+  (int, int, int, String)? _forestGameSignature;
   final Map<int, Offset> _forestPointers = <int, Offset>{};
+  final Map<int, Offset> _forestPointerOrigins = <int, Offset>{};
   double _forestTrackpadStartZoom = 1;
   bool _loaded = false;
   bool _stageComplete = false;
   String? _message;
+
+  String get _currentMageText => _activeLevel == 0
+      ? _levelOneTutorial
+      : _wisdom[_activeLevel % _wisdom.length].text;
 
   @override
   void initState() {
@@ -631,52 +639,9 @@ class _ForestGamePageState extends State<ForestGamePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: _tab == 1
-        ? null
-        : AppBar(
-            title: const Text('Sudoku da Floresta'),
-            actions: [
-              IconButton(
-                tooltip: 'Ver floresta',
-                onPressed: () => setState(() => _tab = 1),
-                icon: const Icon(Icons.park_outlined),
-              ),
-            ],
-          ),
     body: !_loaded
         ? const Center(child: CircularProgressIndicator())
-        : _tab == 1
-        ? SafeArea(bottom: false, child: _buildForest())
-        : DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xff17232a), _paper],
-              ),
-            ),
-            child: SafeArea(child: _tab == 0 ? _buildSudoku() : _buildLevels()),
-          ),
-    bottomNavigationBar: _tab == 1
-        ? _buildForestNavigation()
-        : NavigationBar(
-            selectedIndex: _tab,
-            onDestinationSelected: (i) => setState(() => _tab = i),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.grid_3x3),
-                label: 'Desafio',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.forest),
-                label: 'Floresta',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.auto_awesome_mosaic_outlined),
-                label: 'Níveis',
-              ),
-            ],
-          ),
+        : SafeArea(child: _buildForest()),
   );
 
   Widget _buildSudoku() => LayoutBuilder(
@@ -723,53 +688,6 @@ class _ForestGamePageState extends State<ForestGamePage> {
           ),
         ],
       );
-      final wisdom = _wisdom[_activeLevel % _wisdom.length];
-      final wisdomCard = Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: _panel.withValues(alpha: .78),
-          borderRadius: BorderRadius.circular(10),
-          border: Border(
-            left: BorderSide(color: _gold.withValues(alpha: .8), width: 2),
-          ),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.format_quote, color: _gold, size: 18),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    wisdom.text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _ink,
-                      fontSize: 12,
-                      height: 1.15,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                  Text(
-                    'Inspirada em ${wisdom.author} · ${wisdom.source}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _leaf,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
       if (wide) {
         final size = math
             .min(box.maxHeight - 88, box.maxWidth - 360)
@@ -781,22 +699,11 @@ class _ForestGamePageState extends State<ForestGamePage> {
             children: [
               header,
               const SizedBox(height: 6),
-              wisdomCard,
-              const SizedBox(height: 6),
               Expanded(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    AspectRatio(
-                      aspectRatio: 1,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: size,
-                          maxHeight: size,
-                        ),
-                        child: _board(),
-                      ),
-                    ),
+                    SizedBox.square(dimension: size, child: _board()),
                     const SizedBox(width: 24),
                     SizedBox(width: 280, child: _sudokuControls(compact: true)),
                   ],
@@ -807,7 +714,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
         );
       }
       final maxBoard = math
-          .min(box.maxWidth - 24, box.maxHeight - 242)
+          .min(box.maxWidth - 24, box.maxHeight - 260)
           .clamp(0.0, 520.0)
           .toDouble();
       return Padding(
@@ -815,8 +722,6 @@ class _ForestGamePageState extends State<ForestGamePage> {
         child: Column(
           children: [
             header,
-            const SizedBox(height: 4),
-            wisdomCard,
             const SizedBox(height: 4),
             Expanded(
               child: Center(
@@ -843,6 +748,43 @@ class _ForestGamePageState extends State<ForestGamePage> {
   Widget _sudokuControls({bool compact = false}) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
+      SizedBox(
+        height: 96,
+        child: Row(
+          children: [
+            Image.asset(
+              'assets/images/forest/mage.png',
+              width: 72,
+              height: 96,
+              filterQuality: FilterQuality.none,
+              fit: BoxFit.contain,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Center(
+                child: CustomPaint(
+                  painter: const _MageSpeechBubblePainter(),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                    child: Text(
+                      _currentMageText,
+                      maxLines: 5,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xff343126),
+                        fontSize: 11,
+                        height: 1.15,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 6),
       Row(
         children: [
           for (var n = 1; n <= 9; n++)
@@ -1035,8 +977,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
               height: mapHeight,
               child: Listener(
                 behavior: HitTestBehavior.opaque,
-                onPointerDown: (event) =>
-                    _forestPointers[event.pointer] = event.localPosition,
+                onPointerDown: (event) => _trackForestPointerDown(event),
                 onPointerMove: (event) =>
                     _moveForestPointer(event, game: game, mapScale: mapScale),
                 onPointerPanZoomStart: (_) {
@@ -1049,9 +990,14 @@ class _ForestGamePageState extends State<ForestGamePage> {
                 ),
                 onPointerSignal: (event) =>
                     _scrollForestPointer(event, game: game, mapScale: mapScale),
-                onPointerUp: (event) => _forestPointers.remove(event.pointer),
-                onPointerCancel: (event) =>
-                    _forestPointers.remove(event.pointer),
+                onPointerUp: (event) => _trackForestPointerUp(
+                  event,
+                  game: game,
+                  mapScale: mapScale,
+                  mapWidth: mapWidth,
+                  mapHeight: mapHeight,
+                ),
+                onPointerCancel: (event) => _removeForestPointer(event.pointer),
                 child: _forestScene(game),
               ),
             ),
@@ -1122,6 +1068,18 @@ class _ForestGamePageState extends State<ForestGamePage> {
                               tooltip: 'Gerar outra floresta',
                               icon: Icons.shuffle,
                               onTap: _regenerateForest,
+                            ),
+                            const SizedBox(width: 4),
+                            _forestActionControl(
+                              tooltip: 'Abrir desafio',
+                              icon: Icons.grid_3x3,
+                              onTap: () => setState(() => _tab = 0),
+                            ),
+                            const SizedBox(width: 4),
+                            _forestActionControl(
+                              tooltip: 'Ver níveis',
+                              icon: Icons.auto_awesome_mosaic_outlined,
+                              onTap: () => setState(() => _tab = 2),
                             ),
                           ],
                         ),
@@ -1204,7 +1162,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
               bottom: 86,
               child: IgnorePointer(
                 child: Text(
-                  '✧  Arraste para explorar · pinça para ampliar  ✧',
+                  '✧  Toque num nível para jogar · arraste e pinça para explorar  ✧',
                   style: const TextStyle(
                     color: _ink,
                     fontSize: 10,
@@ -1213,6 +1171,88 @@ class _ForestGamePageState extends State<ForestGamePage> {
                 ),
               ),
             ),
+            if (_tab != 1) ...[
+              const Positioned.fill(
+                child: ModalBarrier(
+                  color: Color(0xb8000000),
+                  dismissible: false,
+                ),
+              ),
+              Positioned.fill(
+                child: LayoutBuilder(
+                  builder: (context, overlayBox) {
+                    final panelWidth = math.min(
+                      overlayBox.maxWidth - 24,
+                      820.0,
+                    );
+                    final panelHeight = math.min(
+                      overlayBox.maxHeight - 24,
+                      820.0,
+                    );
+                    return Center(
+                      child: Container(
+                        width: panelWidth,
+                        height: panelHeight,
+                        decoration: BoxDecoration(
+                          color: const Color(0xff18231f),
+                          border: Border.all(
+                            color: const Color(0xffa78a55),
+                            width: 2,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0xcc000000),
+                              blurRadius: 24,
+                              offset: Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                              child: Row(
+                                children: [
+                                  const Text(
+                                    '✦',
+                                    style: TextStyle(color: _gold),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _tab == 0
+                                          ? 'Fase ${_activeLevel + 1} · Desafio'
+                                          : 'Livro de fases',
+                                      style: const TextStyle(
+                                        color: _ink,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Voltar à floresta',
+                                    onPressed: () => setState(() => _tab = 1),
+                                    icon: const Icon(Icons.close, color: _gold),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Divider(height: 1, color: Color(0xff6f6045)),
+                            Expanded(
+                              child: _tab == 0
+                                  ? _buildSudoku()
+                                  : _buildLevels(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ],
         );
       },
@@ -1252,78 +1292,90 @@ class _ForestGamePageState extends State<ForestGamePage> {
     child: CustomPaint(painter: _GrowthMeterPainter(progress)),
   );
 
-  Widget _buildForestNavigation() => Container(
-    decoration: const BoxDecoration(
-      color: Color(0xff25251f),
-      border: Border(top: BorderSide(color: Color(0xff716044), width: 2)),
-      boxShadow: [BoxShadow(color: Color(0x77000000), blurRadius: 12)],
-    ),
-    child: SafeArea(
-      top: false,
-      child: SizedBox(
-        height: 64,
-        child: Row(
-          children: [
-            _forestNavigationItem(0, Icons.grid_3x3, 'Desafio'),
-            _forestNavigationItem(1, Icons.forest, 'Floresta'),
-            _forestNavigationItem(
-              2,
-              Icons.auto_awesome_mosaic_outlined,
-              'Níveis',
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+  void _resetForestView() {
+    _forestPointers.clear();
+    _forestPointerOrigins.clear();
+    final currentChapter = ForestProgression.chapterFor(_completed);
+    final selectedChapter = _forestChapterView == 0
+        ? currentChapter
+        : _forestChapterView;
+    if (selectedChapter == currentChapter) {
+      _forestGame?.centerOnPlayer();
+      return;
+    }
+    final viewfinder = _forestGame?.camera.viewfinder;
+    if (viewfinder == null) return;
+    viewfinder.position = viewfinder.position.clone()
+      ..x = 0
+      ..y = 304;
+    viewfinder.zoom = ForestGame.minimumZoom;
+  }
 
-  Widget _forestNavigationItem(int index, IconData icon, String label) {
-    final selected = _tab == index;
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _tab = index),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              decoration: selected
-                  ? BoxDecoration(
-                      color: const Color(0xff46513a),
-                      border: Border.all(color: const Color(0xff87734d)),
-                      borderRadius: BorderRadius.circular(8),
-                    )
-                  : null,
-              child: Icon(
-                icon,
-                size: 20,
-                color: selected ? _gold : const Color(0xffa5a185),
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? _ink : const Color(0xffa5a185),
-                fontSize: 10,
-                letterSpacing: 0.4,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
+  void _centerForestOnPlayerIfCurrent() {
+    final currentChapter = ForestProgression.chapterFor(_completed);
+    final selectedChapter = _forestChapterView == 0
+        ? currentChapter
+        : _forestChapterView;
+    if (selectedChapter == currentChapter) _forestGame?.centerOnPlayer();
+  }
+
+  void _trackForestPointerDown(PointerDownEvent event) {
+    _forestPointers[event.pointer] = event.localPosition;
+    _forestPointerOrigins[event.pointer] = event.localPosition;
+  }
+
+  void _trackForestPointerUp(
+    PointerUpEvent event, {
+    required ForestGame game,
+    required double mapScale,
+    required double mapWidth,
+    required double mapHeight,
+  }) {
+    final origin = _forestPointerOrigins.remove(event.pointer);
+    final wasSinglePointer = _forestPointers.length == 1;
+    _forestPointers.remove(event.pointer);
+    if (origin == null ||
+        !wasSinglePointer ||
+        (event.localPosition - origin).distance > 10) {
+      return;
+    }
+    _activateForestLevel(
+      event.localPosition,
+      game: game,
+      mapScale: mapScale,
+      mapWidth: mapWidth,
+      mapHeight: mapHeight,
     );
   }
 
-  void _resetForestView() {
-    _forestPointers.clear();
-    final viewfinder = _forestGame?.camera.viewfinder;
-    if (viewfinder == null) return;
-    viewfinder.position = viewfinder.position.clone()..setZero();
-    viewfinder.zoom = 1;
+  void _removeForestPointer(int pointer) {
+    _forestPointers.remove(pointer);
+    _forestPointerOrigins.remove(pointer);
+  }
+
+  void _activateForestLevel(
+    Offset mapPosition, {
+    required ForestGame game,
+    required double mapScale,
+    required double mapWidth,
+    required double mapHeight,
+  }) {
+    final viewfinder = game.camera.viewfinder;
+    final worldPixels = mapScale * viewfinder.zoom;
+    final worldX =
+        viewfinder.position.x + (mapPosition.dx - mapWidth / 2) / worldPixels;
+    final worldY =
+        viewfinder.position.y + (mapPosition.dy - mapHeight / 2) / worldPixels;
+    final nextChapter = game.chapterGateAt(worldX, worldY);
+    if (nextChapter != null) {
+      if (nextChapter <= ForestProgression.chapterFor(_completed)) {
+        setState(() => _forestChapterView = nextChapter);
+      }
+      return;
+    }
+    final levelNumber = game.levelAt(worldX, worldY);
+    if (levelNumber == null || levelNumber - 1 > _completed) return;
+    _openLevel(levelNumber - 1);
   }
 
   void _moveForestPointer(
@@ -1407,14 +1459,23 @@ class _ForestGamePageState extends State<ForestGamePage> {
   }
 
   ForestGame _forestGameFor(int chapter, int stage) {
-    final signature = (chapter, stage, _forestSeed);
+    final phrase = _currentMageText;
+    final signature = (chapter, stage, _forestSeed, phrase);
     if (_forestGame == null || _forestGameSignature != signature) {
       _forestGame = ForestGame(
         completed: _completed,
+        phrase: phrase,
         chapterOverride: chapter,
         stageOverride: stage,
         seed: _forestSeed,
       );
+      if (chapter == ForestProgression.chapterFor(_completed)) {
+        _forestGame!.centerOnPlayer();
+      } else {
+        _forestGame!.camera.viewfinder.position =
+            _forestGame!.camera.viewfinder.position.clone()..y = 304;
+      }
+      _forestGame!.camera.viewfinder.zoom = ForestGame.minimumZoom;
       _forestGameSignature = signature;
     }
     return _forestGame!;
@@ -1441,6 +1502,11 @@ class _ForestGamePageState extends State<ForestGamePage> {
             onTap: unlocked
                 ? () {
                     setState(() => _forestChapterView = chapter);
+                    if (chapter == currentChapter) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _centerForestOnPlayerIfCurrent();
+                      });
+                    }
                   }
                 : null,
             child: CustomPaint(
@@ -1639,6 +1705,47 @@ class _ForestGamePageState extends State<ForestGamePage> {
       ),
     );
   }
+}
+
+class _MageSpeechBubblePainter extends CustomPainter {
+  const _MageSpeechBubblePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final tailY = size.height / 2;
+    final bubble = Path()
+      ..moveTo(16, 1)
+      ..lineTo(size.width - 9, 1)
+      ..quadraticBezierTo(size.width - 1, 1, size.width - 1, 9)
+      ..lineTo(size.width - 1, size.height - 9)
+      ..quadraticBezierTo(
+        size.width - 1,
+        size.height - 1,
+        size.width - 9,
+        size.height - 1,
+      )
+      ..lineTo(16, size.height - 1)
+      ..quadraticBezierTo(9, size.height - 1, 9, size.height - 9)
+      ..lineTo(9, tailY + 7)
+      ..lineTo(1, tailY)
+      ..lineTo(9, tailY - 7)
+      ..lineTo(9, 9)
+      ..quadraticBezierTo(9, 1, 16, 1)
+      ..close();
+    canvas.drawShadow(bubble, const Color(0x88000000), 3, true);
+    canvas.drawPath(bubble, Paint()..color = const Color(0xfff1e6c9));
+    canvas.drawPath(
+      bubble,
+      Paint()
+        ..color = const Color(0xff9b8050)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MageSpeechBubblePainter oldDelegate) => false;
 }
 
 class _WoodenPlaquePainter extends CustomPainter {

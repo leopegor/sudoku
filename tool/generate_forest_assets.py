@@ -277,6 +277,55 @@ def generated_lantern() -> Image.Image:
     return image
 
 
+def chapter_gate_tile(chapter: int, is_open: bool) -> Image.Image:
+    """Mystical pixel-art chapter portal, sealed or awakened."""
+    portal_colors = {
+        1: ((42, 89, 103), (104, 205, 196), (223, 244, 197)),
+        2: ((53, 72, 117), (128, 169, 225), (229, 229, 255)),
+        3: ((79, 66, 111), (181, 143, 221), (250, 222, 255)),
+        4: ((57, 72, 116), (135, 191, 225), (231, 244, 255)),
+    }
+    dark, glow, light = portal_colors[chapter]
+    stone = (91, 91, 75) if chapter != 4 else (75, 80, 103)
+    stone_light = (146, 135, 103) if chapter != 4 else (126, 135, 164)
+    image = Image.new("RGBA", (48, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+
+    if is_open:
+        draw.ellipse((3, 4, 45, 55), fill=(*glow, 65))
+
+    # Basalt arch and its block seams.
+    draw.pieslice((4, 2, 44, 48), 180, 360, fill=stone)
+    draw.rectangle((4, 25, 44, 54), fill=stone)
+    draw.rounded_rectangle((8, 5, 40, 53), radius=15, fill=stone_light)
+    draw.pieslice((10, 7, 38, 48), 180, 360, fill=dark if not is_open else glow)
+    draw.rectangle((10, 28, 38, 51), fill=dark if not is_open else glow)
+
+    if is_open:
+        draw.arc((13, 11, 35, 43), 190, 350, fill=light, width=2)
+        draw.line((16, 34, 21, 25, 25, 36, 31, 20), fill=light, width=2)
+        draw.point((18, 16), fill=light)
+        draw.point((32, 29), fill=light)
+        draw.point((27, 43), fill=light)
+    else:
+        draw.arc((14, 12, 34, 43), 200, 340, fill=(*glow, 255), width=2)
+        draw.ellipse((20, 26, 28, 34), outline=stone_light, width=2)
+        draw.rectangle((19, 32, 29, 39), fill=stone_light)
+        draw.point((24, 35), fill=dark)
+
+    # Carved stone joints and a small moonstone crest.
+    draw.line((7, 17, 11, 17), fill=stone_light, width=2)
+    draw.line((37, 17, 41, 17), fill=stone_light, width=2)
+    draw.rectangle((5, 31, 9, 36), fill=stone_light)
+    draw.rectangle((39, 31, 43, 36), fill=stone_light)
+    draw.polygon(((19, 5), (24, 0), (29, 5), (24, 10)), fill=light)
+    draw.point((24, 4), fill=glow)
+    draw.rectangle((7, 51, 41, 58), fill=(65, 55, 43, 255))
+    draw.rectangle((10, 52, 38, 55), fill=stone_light)
+    draw.line((4, 58, 44, 58), fill=(54, 47, 38, 255), width=2)
+    return image
+
+
 def recolor_flower(source: Image.Image, color) -> Image.Image:
     image = source.copy()
     pixels = image.load()
@@ -293,6 +342,82 @@ def generated_leaf() -> Image.Image:
     draw = ImageDraw.Draw(image)
     draw.polygon(((1, 3), (4, 0), (9, 2), (7, 6), (3, 7)), fill=(197, 129, 57, 255))
     draw.line(((2, 5), (7, 2)), fill=(236, 184, 79, 255), width=1)
+    return image
+
+
+def generated_hero() -> Image.Image:
+    """Small pixel-art forest hero, drawn locally with the game's palette."""
+    image = Image.new("RGBA", (24, 32), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+
+    # Soft ground shadow and boots.
+    draw.ellipse((3, 27, 20, 30), fill=(27, 48, 38, 105))
+    draw.rectangle((6, 25, 10, 29), fill=(83, 51, 38, 255))
+    draw.rectangle((14, 25, 18, 29), fill=(83, 51, 38, 255))
+    draw.point((7, 28), fill=(179, 125, 69, 255))
+    draw.point((15, 28), fill=(179, 125, 69, 255))
+
+    # Green cape and tunic, with deliberately stepped pixel edges.
+    draw.polygon(((5, 13), (8, 11), (16, 11), (19, 14), (20, 24),
+                  (17, 27), (6, 27), (3, 24)), fill=(39, 105, 73, 255))
+    draw.polygon(((7, 15), (9, 13), (15, 13), (17, 16), (17, 23),
+                  (15, 25), (8, 25), (6, 23)), fill=(67, 151, 94, 255))
+    draw.rectangle((9, 17, 14, 19), fill=(91, 173, 102, 255))
+    draw.rectangle((10, 20, 13, 22), fill=(47, 117, 78, 255))
+
+    # Hood framing a warm face, facing the viewer/down-screen.
+    draw.polygon(((4, 12), (6, 6), (10, 3), (15, 3), (19, 7),
+                  (20, 13), (17, 17), (6, 17)), fill=(34, 91, 66, 255))
+    draw.polygon(((7, 8), (10, 5), (15, 5), (17, 8), (17, 13),
+                  (15, 15), (8, 15), (6, 12)), fill=(221, 170, 117, 255))
+    draw.rectangle((8, 9, 9, 10), fill=(48, 54, 43, 255))
+    draw.rectangle((14, 9, 15, 10), fill=(48, 54, 43, 255))
+    draw.point((11, 12), fill=(174, 93, 74, 255))
+    draw.point((12, 12), fill=(174, 93, 74, 255))
+
+    # Hood highlight, gold hero emblem, and a short trailing scarf.
+    draw.line((8, 6, 11, 4), fill=(103, 178, 107, 255), width=1)
+    draw.polygon(((10, 18), (12, 16), (14, 18), (12, 21)),
+                 fill=(242, 204, 104, 255))
+    draw.point((12, 18), fill=(255, 238, 167, 255))
+    draw.polygon(((18, 14), (22, 16), (20, 19), (17, 17)),
+                 fill=(171, 66, 74, 255))
+    draw.point((19, 15), fill=(235, 127, 105, 255))
+    return image
+
+
+def generated_mage() -> Image.Image:
+    """Chapter guide in a small, crisp pixel-art wizard outfit."""
+    image = Image.new("RGBA", (24, 32), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((4, 27, 20, 30), fill=(27, 40, 51, 105))
+
+    # Wand with a tiny moon crystal.
+    draw.line((20, 12, 20, 28), fill=(119, 78, 48, 255), width=2)
+    draw.polygon(((18, 9), (20, 5), (22, 9), (20, 12)), fill=(238, 209, 123, 255))
+    draw.point((20, 8), fill=(255, 246, 192, 255))
+
+    # Robe, sleeves, belt, and boots.
+    draw.polygon(((6, 15), (9, 12), (15, 12), (18, 15), (20, 25),
+                  (17, 28), (6, 28), (3, 25)), fill=(58, 61, 111, 255))
+    draw.polygon(((8, 16), (10, 14), (14, 14), (16, 17), (16, 25),
+                  (8, 25), (6, 18)), fill=(98, 93, 157, 255))
+    draw.rectangle((8, 24, 11, 29), fill=(61, 46, 43, 255))
+    draw.rectangle((13, 24, 17, 29), fill=(61, 46, 43, 255))
+    draw.rectangle((10, 19, 14, 20), fill=(220, 183, 93, 255))
+    draw.polygon(((11, 16), (13, 14), (15, 16), (13, 19)), fill=(255, 226, 137, 255))
+
+    # Beard, face, and broad pointed hat.
+    draw.polygon(((7, 9), (9, 6), (15, 6), (17, 10), (16, 15),
+                  (13, 18), (9, 16)), fill=(205, 164, 113, 255))
+    draw.rectangle((9, 9, 10, 10), fill=(45, 42, 48, 255))
+    draw.rectangle((14, 9, 15, 10), fill=(45, 42, 48, 255))
+    draw.polygon(((8, 12), (16, 12), (15, 17), (12, 20), (9, 17)),
+                 fill=(225, 224, 211, 255))
+    draw.polygon(((2, 8), (8, 6), (11, 0), (15, 6), (22, 8), (20, 11), (4, 11)),
+                 fill=(61, 57, 112, 255))
+    draw.line((11, 2, 14, 6, 18, 7), fill=(139, 131, 193, 255), width=1)
+    draw.polygon(((10, 7), (12, 5), (14, 7), (12, 9)), fill=(242, 210, 122, 255))
     return image
 
 
@@ -339,9 +464,13 @@ def main():
             )
         for side in ("n", "s", "e", "w", "nw", "ne", "sw", "se"):
             save_tile(f"lake_{side}_{chapter}", lake_shore_tile(chapter, side))
+        save_tile(f"chapter_gate_{chapter}_closed", chapter_gate_tile(chapter, False))
+        save_tile(f"chapter_gate_{chapter}_open", chapter_gate_tile(chapter, True))
     save_tile("lantern", generated_lantern())
     save_tile("moonstone", fit_sprite(extracted["rock_0"], (20, 24)))
     save_tile("leaf", fit_sprite(generated_leaf(), (8, 6)))
+    save_tile("hero", generated_hero())
+    save_tile("mage", generated_mage())
 
 
 if __name__ == "__main__":

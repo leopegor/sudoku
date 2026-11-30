@@ -39,37 +39,93 @@ class ForestProgression {
 }
 
 class ForestGame extends FlameGame {
+  static const minimumZoom = 0.55;
+
   ForestGame({
     required int completed,
+    required String phrase,
     int? chapterOverride,
     int? stageOverride,
     int? seed,
   }) : super(
          world: ForestWorld(
            completed: completed,
+           phrase: phrase,
            chapterOverride: chapterOverride,
            stageOverride: stageOverride,
            seed: seed ?? 0,
          ),
          camera: CameraComponent.withFixedResolution(width: 320, height: 224),
        );
+
+  int? levelAt(double worldX, double worldY) =>
+      (world as ForestWorld).levelAt(worldX, worldY);
+
+  int? chapterGateAt(double worldX, double worldY) =>
+      (world as ForestWorld).chapterGateAt(worldX, worldY);
+
+  void centerOnPlayer() {
+    camera.viewfinder.position = (world as ForestWorld).playerPosition;
+    camera.viewfinder.zoom = minimumZoom;
+  }
 }
 
 class ForestWorld extends World with HasGameReference<ForestGame> {
   ForestWorld({
     required this.completed,
+    required this.phrase,
     required this.seed,
     this.chapterOverride,
     this.stageOverride,
   });
 
   final int completed;
+  final String phrase;
   final int seed;
   final int? chapterOverride;
   final int? stageOverride;
   final Map<(int, int), ForestSceneComponent> _chunks = {};
 
   int get chapter => chapterOverride ?? ForestProgression.chapterFor(completed);
+
+  Vector2 get playerPosition {
+    final localLevel = (completed - (chapter - 1) * 10).clamp(0, 9).toInt();
+    final globalRow = 1 + (9 - localLevel) * 3;
+    final chunkY = globalRow ~/ 14;
+    final worldSeed = seed + chapter * 1009;
+    final generator = ForestMapGenerator(
+      chapter: chapter,
+      stage: stageOverride ?? ForestProgression.chapterStage(completed),
+      completed: completed,
+      phrase: phrase,
+      seed: _forestHash(0, chunkY, worldSeed),
+      pathSeed: _forestHash(0, 0, worldSeed + 17),
+      chunkX: 0,
+      chunkY: chunkY,
+    );
+    return generator.playerPositionForLevel(localLevel);
+  }
+
+  int? levelAt(double worldX, double worldY) {
+    for (final chunk in _chunks.values) {
+      final localX = worldX - chunk.position.x;
+      final localY = worldY - chunk.position.y;
+      final level = chunk.levelAt(localX, localY);
+      if (level != null) return level;
+    }
+    return null;
+  }
+
+  int? chapterGateAt(double worldX, double worldY) {
+    for (final chunk in _chunks.values) {
+      final chapter = chunk.chapterGateAt(
+        worldX - chunk.position.x,
+        worldY - chunk.position.y,
+      );
+      if (chapter != null) return chapter;
+    }
+    return null;
+  }
 
   @override
   void update(double dt) {
@@ -96,6 +152,7 @@ class ForestWorld extends World with HasGameReference<ForestGame> {
       if (_chunks.containsKey(coordinate)) continue;
       final chunk = ForestSceneComponent(
         completed: completed,
+        phrase: phrase,
         chapterOverride: chapterOverride,
         stageOverride: stageOverride,
         seedOverride: seed,
@@ -132,6 +189,10 @@ enum ForestAsset {
   lantern,
   moonstone,
   leaf,
+  levelNode,
+  chapterGate,
+  hero,
+  mage,
 }
 
 class ForestPlacement {
@@ -143,6 +204,9 @@ class ForestPlacement {
     double height, {
     this.layer = 2,
     this.variant = 0,
+    this.levelNumber,
+    this.speechText,
+    this.speechOnRight = true,
   }) : position = Vector2(x, y),
        size = Vector2(width, height),
        sortY = y.round();
@@ -153,6 +217,9 @@ class ForestPlacement {
   final int layer;
   final int sortY;
   final int variant;
+  final int? levelNumber;
+  final String? speechText;
+  final bool speechOnRight;
 }
 
 /// Procedurally composes reusable terrain and objects for one world chunk.
@@ -160,6 +227,8 @@ class ForestMapGenerator {
   ForestMapGenerator({
     required this.chapter,
     required this.stage,
+    required this.completed,
+    required this.phrase,
     required this.seed,
     required this.pathSeed,
     required this.chunkX,
@@ -168,6 +237,8 @@ class ForestMapGenerator {
 
   final int chapter;
   final int stage;
+  final int completed;
+  final String phrase;
   final int seed;
   final int pathSeed;
   final int chunkX;
@@ -207,11 +278,94 @@ class ForestMapGenerator {
     _placeTrees(placements);
     _placeFlowers(placements);
     _placeChapterDetails(placements);
+    _placeLevelNodes(placements);
     placements.sort((a, b) {
       final layerOrder = a.layer.compareTo(b.layer);
       return layerOrder == 0 ? a.sortY.compareTo(b.sortY) : layerOrder;
     });
     return placements;
+  }
+
+  void _placeLevelNodes(List<ForestPlacement> out) {
+    if (chunkX != 0) return;
+    for (var localLevel = 0; localLevel < 10; localLevel++) {
+      final globalRow = 1 + (9 - localLevel) * 3;
+      if (globalRow ~/ 14 != chunkY) continue;
+      final row = globalRow % 14;
+      final column = _pathCenter(row);
+      final levelNumber = (chapter - 1) * 10 + localLevel + 1;
+      final state = levelNumber - 1 < completed
+          ? 2
+          : levelNumber - 1 == completed
+          ? 1
+          : 0;
+      out.add(
+        ForestPlacement(
+          ForestAsset.levelNode,
+          column * 16.0 - 5,
+          row * 16.0 - 5,
+          26,
+          26,
+          layer: 8,
+          variant: state,
+          levelNumber: levelNumber,
+        ),
+      );
+      if (state == 1) {
+        final heroOnRight = column <= 10;
+        final heroX = column * 16.0 + (heroOnRight ? 24 : -31);
+        out.add(
+          ForestPlacement(
+            ForestAsset.hero,
+            heroX,
+            row * 16.0 - 8,
+            24,
+            32,
+            layer: 9,
+          ),
+        );
+        out.add(
+          ForestPlacement(
+            ForestAsset.mage,
+            heroX + (heroOnRight ? 26 : -26),
+            row * 16.0 - 8,
+            24,
+            32,
+            layer: 10,
+            speechText: phrase,
+            speechOnRight: heroOnRight,
+          ),
+        );
+      }
+    }
+    if (chapter < 4 && chunkY == -1) {
+      const gateGlobalRow = -2;
+      final localRow = gateGlobalRow - chunkY * 14;
+      final column = _pathCenter(localRow);
+      final isOpen = completed >= chapter * 10;
+      out.add(
+        ForestPlacement(
+          ForestAsset.chapterGate,
+          column * 16.0 - 16,
+          localRow * 16.0 - 24,
+          48,
+          64,
+          layer: 9,
+          variant: isOpen ? 1 : 0,
+        ),
+      );
+    }
+  }
+
+  Vector2 playerPositionForLevel(int localLevel) {
+    final globalRow = 1 + (9 - localLevel) * 3;
+    final row = globalRow - chunkY * 14;
+    final column = _pathCenter(row);
+    final heroX = column * 16.0 + (column <= 10 ? 24 : -31);
+    return Vector2(
+      chunkX * 320 - 160 + heroX + 12,
+      chunkY * 224 - 112 + row * 16.0 + 8,
+    );
   }
 
   void _placePath(List<ForestPlacement> out) {
@@ -735,6 +889,7 @@ int _forestHash(int a, int b, int salt) {
 class ForestSceneComponent extends PositionComponent {
   ForestSceneComponent({
     required this.completed,
+    required this.phrase,
     required this.chunkX,
     required this.chunkY,
     this.chapterOverride,
@@ -746,6 +901,7 @@ class ForestSceneComponent extends PositionComponent {
        );
 
   final int completed;
+  final String phrase;
   final int chunkX;
   final int chunkY;
   final int? chapterOverride;
@@ -813,10 +969,18 @@ class ForestSceneComponent extends PositionComponent {
       await Sprite.load('forest/moonstone.png'),
     ];
     _sprites[ForestAsset.leaf] = [await Sprite.load('forest/leaf.png')];
+    _sprites[ForestAsset.chapterGate] = [
+      await Sprite.load('forest/chapter_gate_${chapter}_closed.png'),
+      await Sprite.load('forest/chapter_gate_${chapter}_open.png'),
+    ];
+    _sprites[ForestAsset.hero] = [await Sprite.load('forest/hero.png')];
+    _sprites[ForestAsset.mage] = [await Sprite.load('forest/mage.png')];
     final worldSeed = (seedOverride ?? 0) + chapter * 1009;
     _placements = ForestMapGenerator(
       chapter: chapter,
       stage: stage,
+      completed: completed,
+      phrase: phrase,
       seed: _forestHash(chunkX, chunkY, worldSeed),
       pathSeed: _forestHash(chunkX, 0, worldSeed + 17),
       chunkX: chunkX,
@@ -825,15 +989,183 @@ class ForestSceneComponent extends PositionComponent {
     await super.onLoad();
   }
 
+  int? levelAt(double localX, double localY) {
+    for (final placement in _placements) {
+      if (placement.asset != ForestAsset.levelNode) continue;
+      final centerX = placement.position.x + placement.size.x / 2;
+      final centerY = placement.position.y + placement.size.y / 2;
+      final dx = localX - centerX;
+      final dy = localY - centerY;
+      if (dx * dx + dy * dy <= 12 * 12) return placement.levelNumber;
+    }
+    return null;
+  }
+
+  int? chapterGateAt(double localX, double localY) {
+    for (final placement in _placements) {
+      if (placement.asset != ForestAsset.chapterGate) continue;
+      if (localX >= placement.position.x - 4 &&
+          localX <= placement.position.x + placement.size.x + 4 &&
+          localY >= placement.position.y - 4 &&
+          localY <= placement.position.y + placement.size.y + 4) {
+        return chapter + 1;
+      }
+    }
+    return null;
+  }
+
   @override
   void render(Canvas canvas) {
     for (final placement in _placements) {
+      if (placement.asset == ForestAsset.levelNode) {
+        _renderLevelNode(canvas, placement);
+        continue;
+      }
       final sprites = _sprites[placement.asset]!;
-      sprites[placement.variant % sprites.length].render(
-        canvas,
-        position: placement.position,
-        size: placement.size,
-      );
+      final sprite = sprites[placement.variant % sprites.length];
+      if (placement.asset == ForestAsset.mage) {
+        _renderMage(canvas, placement, sprite);
+      } else {
+        sprite.render(
+          canvas,
+          position: placement.position,
+          size: placement.size,
+        );
+      }
+    }
+  }
+
+  void _renderMage(Canvas canvas, ForestPlacement placement, Sprite sprite) {
+    sprite.render(canvas, position: placement.position, size: placement.size);
+    const maximumBubbleWidth = 112.0;
+    final bubbleLeft = placement.speechOnRight
+        ? placement.position.x + placement.size.x + 3
+        : math.max(4.0, placement.position.x - maximumBubbleWidth - 3);
+    final bubbleRight = placement.speechOnRight
+        ? math.min(316.0, bubbleLeft + maximumBubbleWidth)
+        : placement.position.x - 3;
+    final bubbleWidth = bubbleRight - bubbleLeft;
+    final bubble = Rect.fromLTWH(
+      bubbleLeft,
+      placement.position.y - 17,
+      bubbleWidth,
+      54,
+    );
+    final tail = Path()
+      ..moveTo(
+        placement.speechOnRight ? bubble.left + 1 : bubble.right - 1,
+        bubble.center.dy - 7,
+      )
+      ..lineTo(
+        placement.speechOnRight ? bubble.left + 1 : bubble.right - 1,
+        bubble.center.dy + 7,
+      )
+      ..lineTo(
+        placement.speechOnRight
+            ? placement.position.x + placement.size.x
+            : placement.position.x,
+        bubble.center.dy,
+      )
+      ..close();
+    final fill = Paint()..color = const Color(0xfff1e6c9);
+    final outline = Paint()
+      ..color = const Color(0xff746044)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawShadow(
+      Path()
+        ..addRRect(RRect.fromRectAndRadius(bubble, const Radius.circular(7))),
+      const Color(0xb0000000),
+      3,
+      true,
+    );
+    canvas.drawPath(tail, fill);
+    canvas.drawPath(tail, outline);
+    final bubbleShape = RRect.fromRectAndRadius(
+      bubble,
+      const Radius.circular(7),
+    );
+    canvas.drawRRect(bubbleShape, fill);
+    canvas.drawRRect(bubbleShape, outline);
+
+    final text = TextPainter(
+      text: TextSpan(
+        text: '“${placement.speechText ?? ''}”',
+        style: const TextStyle(
+          color: Color(0xff343126),
+          fontSize: 7,
+          height: 1.12,
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 7,
+      ellipsis: '…',
+    )..layout(maxWidth: math.max(24, bubble.width - 14));
+    text.paint(
+      canvas,
+      Offset(bubble.left + 7, bubble.top + (bubble.height - text.height) / 2),
+    );
+  }
+
+  void _renderLevelNode(Canvas canvas, ForestPlacement placement) {
+    final center = Offset(
+      placement.position.x + placement.size.x / 2,
+      placement.position.y + placement.size.y / 2,
+    );
+    final completed = placement.variant == 2;
+    final current = placement.variant == 1;
+    final fill = completed
+        ? const Color(0xff6e7950)
+        : current
+        ? const Color(0xff947641)
+        : const Color(0xff55594c);
+    final rim = completed || current
+        ? const Color(0xffe4c77d)
+        : const Color(0xff92917c);
+    final badge = Path()..addOval(Rect.fromCircle(center: center, radius: 12));
+    canvas.drawShadow(
+      badge,
+      current ? const Color(0xccd7b65e) : const Color(0xbb11140f),
+      current ? 5 : 2,
+      true,
+    );
+    canvas.drawCircle(center, 12, Paint()..color = const Color(0xff302d25));
+    canvas.drawCircle(center, 10.5, Paint()..color = rim);
+    canvas.drawCircle(center, 8.7, Paint()..color = fill);
+    canvas.drawCircle(
+      Offset(center.dx - 3, center.dy - 4),
+      1.4,
+      Paint()..color = const Color(0x99fff0bd),
+    );
+
+    final label = TextPainter(
+      text: TextSpan(
+        text: '${placement.levelNumber}',
+        style: TextStyle(
+          color: const Color(0xfff7f0d9),
+          fontSize: placement.levelNumber! >= 10 ? 8.5 : 10,
+          fontWeight: FontWeight.w900,
+          shadows: const [Shadow(color: Color(0xaa211b13), blurRadius: 2)],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: 20);
+    label.paint(
+      canvas,
+      Offset(center.dx - label.width / 2, center.dy - label.height / 2 + 0.5),
+    );
+
+    if (completed) {
+      final star = TextPainter(
+        text: const TextSpan(
+          text: '✦',
+          style: TextStyle(color: Color(0xffffe39a), fontSize: 7),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      star.paint(canvas, Offset(center.dx + 7, center.dy - 12));
     }
   }
 }
