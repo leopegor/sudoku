@@ -1,7 +1,9 @@
 from pathlib import Path
 import json, struct, zlib
 
-ROOT = Path('/home/lapegoraro/sudoku/projeto_sudoku')
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
 W = H = 64
 T = (20, 43, 36, 255)
 P = [T] * (W * H)
@@ -127,25 +129,28 @@ def save(path,size):
   image=scaled(size)
   Path(path).write_bytes(image if isinstance(image,bytes) else png_rgba(size,size,image))
 
-save(ROOT/'assets/images/app_icon.png',512)
+with Image.open(ROOT / 'assets/images/app_icon.png') as source:
+  mobile_icon = source.convert('RGB')
+
+def save_mobile_icon(path, size):
+  mobile_icon.resize((size, size), Image.Resampling.LANCZOS).save(path, optimize=True)
+
 # Android launcher densities.
 for density,size in [('mipmap-mdpi',48),('mipmap-hdpi',72),('mipmap-xhdpi',96),('mipmap-xxhdpi',144),('mipmap-xxxhdpi',192)]:
-  save(ROOT/f'android/app/src/main/res/{density}/ic_launcher.png',size)
+  save_mobile_icon(ROOT/f'android/app/src/main/res/{density}/ic_launcher.png',size)
 # Web and browser icons.
 for name,size in [('Icon-192.png',192),('Icon-512.png',512),('Icon-maskable-192.png',192),('Icon-maskable-512.png',512)]: save(ROOT/f'web/icons/{name}',size)
 save(ROOT/'web/favicon.png',64)
 # iOS icon catalog uses all entries declared in Contents.json.
-import re
 ios=ROOT/'ios/Runner/Assets.xcassets/AppIcon.appiconset'
 content=json.loads((ios/'Contents.json').read_text())
 for entry in content['images']:
   name=entry.get('filename')
   if not name: continue
   # iOS marketing asset and scale-qualified dimensions.
-  stem=name.removeprefix('Icon-App-').removesuffix('.png')
   points=float(entry['size'].split('x')[0])
   scale=int(entry.get('scale','1x').removesuffix('x'))
-  save(ios/name,round(points*scale))
+  save_mobile_icon(ios/name,round(points*scale))
 # macOS icon set.
 mac=ROOT/'macos/Runner/Assets.xcassets/AppIcon.appiconset'
 for size in [16,32,64,128,256,512,1024]: save(mac/f'app_icon_{size}.png',size)

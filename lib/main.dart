@@ -476,11 +476,24 @@ class _ForestGamePageState extends State<ForestGamePage> {
     _ => 'Floresta expert',
   };
 
-  final List<int> _grid = List<int>.from(_puzzle);
-  final List<Set<int>> _notes = List<Set<int>>.generate(81, (_) => <int>{});
+  final List<int> _campaignGrid = List<int>.from(_puzzle);
+  final List<Set<int>> _campaignNotes = List.generate(81, (_) => <int>{});
   final Set<int> _revealed = <int>{};
   int _completed = 0;
-  int _activeLevel = 0;
+  int _campaignLevel = 0;
+  ({
+    int level,
+    List<int> grid,
+    List<Set<int>> notes,
+    bool stageComplete,
+    int selected,
+    bool noteMode,
+    String? message,
+  })?
+  _replay;
+  int get _activeLevel => _replay?.level ?? _campaignLevel;
+  List<int> get _grid => _replay?.grid ?? _campaignGrid;
+  List<Set<int>> get _notes => _replay?.notes ?? _campaignNotes;
   int _forestChapterView = 0;
   int _selected = -1;
   int _tab = 1;
@@ -497,6 +510,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
   int _plays = _maxPlays;
   DateTime? _nextPlayAt;
   bool _sessionStarted = false;
+  bool _openingLevel = false;
   bool _rewardInProgress = false;
   int _adRefillsToday = 0;
   Timer? _energyTimer;
@@ -532,7 +546,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
       _completed = (migrateOldProgress ? savedCompleted * 2 : savedCompleted)
           .clamp(0, _levelCount)
           .toInt();
-      _activeLevel = _completed.clamp(0, _levelCount - 1).toInt();
+      _campaignLevel = _completed.clamp(0, _levelCount - 1).toInt();
       _plays = prefs.getInt('forest.plays') ?? _maxPlays;
       final today = DateTime.now().toIso8601String().substring(0, 10);
       _adRefillsToday = prefs.getString('forest.playAds.day') == today
@@ -552,12 +566,12 @@ class _ForestGamePageState extends State<ForestGamePage> {
       } else {
         _revealed.addAll(savedRevealed);
       }
-      for (var i = 0; i < 81; i++) {
-        _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
-      }
       _sessionStarted = prefs.getBool('forest.sessionStarted') ?? false;
       if (_sessionStarted) {
-        _activeLevel = prefs.getInt('forest.draftLevel') ?? _activeLevel;
+        _campaignLevel = prefs.getInt('forest.draftLevel') ?? _campaignLevel;
+      }
+      _resetBoard();
+      if (_sessionStarted) {
         final draft = prefs.getStringList('forest.draftGrid');
         final savedNotes = prefs.getStringList('forest.draftNotes');
         if (draft?.length == 81) {
@@ -601,14 +615,14 @@ class _ForestGamePageState extends State<ForestGamePage> {
     }
     await prefs.setBool('forest.sessionStarted', _sessionStarted);
     if (_sessionStarted) {
-      await prefs.setInt('forest.draftLevel', _activeLevel);
+      await prefs.setInt('forest.draftLevel', _campaignLevel);
       await prefs.setStringList(
         'forest.draftGrid',
-        _grid.map((v) => '$v').toList(),
+        _campaignGrid.map((v) => '$v').toList(),
       );
       await prefs.setStringList(
         'forest.draftNotes',
-        _notes.map((n) => n.join(',')).toList(),
+        _campaignNotes.map((n) => n.join(',')).toList(),
       );
     } else {
       await prefs.remove('forest.draftGrid');
@@ -773,7 +787,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
       if (n != 0) _notes[_selected].clear();
       _message = null;
     });
-    unawaited(_save());
+    if (_replay == null) unawaited(_save());
   }
 
   Future<void> _requestHintWithAd() async {
@@ -810,7 +824,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
           ? 'Nenhuma possibilidade disponível nesta casa.'
           : 'Possibilidades anotadas: ${candidates.join(', ')}.';
     });
-    unawaited(_save());
+    if (_replay == null) unawaited(_save());
   }
 
   void _fillBoardForDevelopment() {
@@ -864,39 +878,86 @@ class _ForestGamePageState extends State<ForestGamePage> {
   int _stageValue(int i) =>
       ((_solution[_sourceIndex(i)] - 1 + _activeLevel) % 9) + 1;
 
+  void _resetBoard() {
+    for (var i = 0; i < 81; i++) {
+      _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
+      _notes[i].clear();
+    }
+    _selected = -1;
+    _noteMode = false;
+    _stageComplete = false;
+    _message = null;
+  }
+
+  void _closeLevelPanel({int tab = 1}) {
+    setState(() {
+      final replay = _replay;
+      if (replay != null) {
+        _stageComplete = replay.stageComplete;
+        _selected = replay.selected;
+        _noteMode = replay.noteMode;
+        _message = replay.message;
+        _replay = null;
+      }
+      _tab = tab;
+    });
+  }
+
   Future<void> _openLevel(int level, {bool restart = false}) async {
-    if (level < 0 || level >= _levelCount || level > _completed) return;
-    final resuming = _sessionStarted && _activeLevel == level && !restart;
-    if (!resuming &&
-        !_stageComplete &&
-        _sessionStarted &&
-        _activeLevel != level) {
+    if (_openingLevel ||
+        level < 0 ||
+        level >= _levelCount ||
+        level > _completed) {
+      return;
+    }
+    if (level < _completed) {
+      setState(() {
+        _replay = (
+          level: level,
+          grid: List.filled(81, 0),
+          notes: List.generate(81, (_) => <int>{}),
+          stageComplete: _stageComplete,
+          selected: _selected,
+          noteMode: _noteMode,
+          message: _message,
+        );
+        _resetBoard();
+        _tab = 0;
+      });
+      return;
+    }
+    final resuming = _sessionStarted && _campaignLevel == level && !restart;
+    if (resuming) {
+      setState(() => _tab = 0);
+      return;
+    }
+    if (!_stageComplete && _sessionStarted && _activeLevel != level) {
       setState(
         () => _message =
             'Conclua ou abandone a fase atual antes de iniciar outra.',
       );
       return;
     }
-    if (!resuming) {
+    _openingLevel = true;
+    try {
       if (!await _spendPlay()) {
-        await _showPlaysDialog();
+        if (mounted) await _showPlaysDialog();
         return;
       }
+      if (!mounted) return;
+      setState(() {
+        _campaignLevel = level;
+        _resetBoard();
+        _sessionStarted = true;
+        _message = restart
+            ? 'Fase reiniciada. Respire e tente novamente.'
+            : null;
+        _tab = 0;
+      });
+      await _save();
+    } finally {
+      _openingLevel = false;
     }
-    setState(() {
-      _activeLevel = level;
-      for (var i = 0; i < 81; i++) {
-        _grid[i] = _isGiven(_sourceIndex(i)) ? _stageValue(i) : 0;
-        _notes[i].clear();
-      }
-      _selected = -1;
-      _noteMode = false;
-      _stageComplete = false;
-      _sessionStarted = true;
-      _message = restart ? 'Fase reiniciada. Respire e tente novamente.' : null;
-      _tab = 0;
-    });
-    await _save();
   }
 
   Future<void> _check() async {
@@ -906,6 +967,10 @@ class _ForestGamePageState extends State<ForestGamePage> {
       return;
     }
     if (_grid.asMap().entries.any((e) => e.value != _stageValue(e.key))) {
+      if (_replay != null) {
+        setState(() => _message = 'Ainda há números para revisar.');
+        return;
+      }
       if (!await _spendPlay()) {
         await _showPlaysDialog();
         return;
@@ -914,6 +979,13 @@ class _ForestGamePageState extends State<ForestGamePage> {
         () => _message =
             'Ainda há números para revisar. Uma jogada foi consumida.',
       );
+      return;
+    }
+    if (_replay != null) {
+      setState(() {
+        _stageComplete = true;
+        _message = 'Você concluiu a fase novamente!';
+      });
       return;
     }
     if (_revealed.contains(_activeLevel)) {
@@ -941,13 +1013,11 @@ class _ForestGamePageState extends State<ForestGamePage> {
   }
 
   void _newChallenge() {
-    // Rotations and digit remapping are intentionally kept deterministic. Each
-    // completed stage has its own stable id and can award forest growth once.
-    final next =
-        _activeLevel + 1 < _levelCount && _revealed.contains(_activeLevel)
-        ? _activeLevel + 1
-        : _activeLevel;
-    unawaited(_openLevel(next));
+    if (_replay != null || _completed == _levelCount) {
+      _closeLevelPanel(tab: 2);
+      return;
+    }
+    unawaited(_openLevel(_completed));
   }
 
   @override
@@ -1240,7 +1310,13 @@ class _ForestGamePageState extends State<ForestGamePage> {
                       : Icons.backspace_outlined,
                   size: 17,
                 ),
-                label: Text(_stageComplete ? 'Próxima fase' : 'Apagar'),
+                label: Text(
+                  !_stageComplete
+                      ? 'Apagar'
+                      : _replay != null || _completed == _levelCount
+                      ? 'Ver níveis'
+                      : 'Próxima fase',
+                ),
               ),
             ),
           ),
@@ -1689,7 +1765,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
                                   Expanded(
                                     child: Text(
                                       _tab == 0
-                                          ? 'Fase ${_activeLevel + 1} · Desafio'
+                                          ? 'Fase ${_activeLevel + 1} · ${_replay == null ? 'Desafio' : 'Rejogar'}'
                                           : 'Livro de fases',
                                       style: const TextStyle(
                                         color: _ink,
@@ -1699,7 +1775,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
                                   ),
                                   IconButton(
                                     tooltip: 'Voltar à floresta',
-                                    onPressed: () => setState(() => _tab = 1),
+                                    onPressed: () => _closeLevelPanel(),
                                     icon: const Icon(Icons.close, color: _gold),
                                   ),
                                 ],
@@ -2015,9 +2091,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
         'Santuário Lunar',
       ];
       final levelsPerRow = box.maxWidth >= 760 && box.maxHeight < 520 ? 10 : 5;
-      final tileHeight = ((box.maxHeight - 180) / 8)
-          .clamp(28.0, 44.0)
-          .toDouble();
+      const tileHeight = 44.0;
       return Padding(
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
         child: Column(
@@ -2033,15 +2107,16 @@ class _ForestGamePageState extends State<ForestGamePage> {
             ),
             const SizedBox(height: 2),
             Text(
-              '$_completed de $_levelCount níveis despertos · ↻ reinicia uma fase',
+              '$_completed de $_levelCount fases concluídas. Toque em uma para rejogar.',
               style: const TextStyle(color: _leaf, fontSize: 12),
             ),
             const SizedBox(height: 6),
             Expanded(
-              child: Column(
+              child: ListView(
                 children: [
                   for (var chapter = 0; chapter < 4; chapter++)
-                    Expanded(
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -2121,7 +2196,7 @@ class _ForestGamePageState extends State<ForestGamePage> {
 
   Widget _levelTile(int index) {
     final unlocked = index <= _completed;
-    final done = _revealed.contains(index);
+    final done = index < _completed;
     final current = index == _activeLevel;
     return Container(
       decoration: BoxDecoration(
@@ -2135,38 +2210,44 @@ class _ForestGamePageState extends State<ForestGamePage> {
       child: Row(
         children: [
           Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: unlocked ? () => _openLevel(index) : null,
-              child: Center(
-                child: Text(
-                  '${index + 1}',
-                  style: TextStyle(
-                    color: done
-                        ? _leaf
-                        : unlocked
-                        ? _ink
-                        : _line,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
+            child: Tooltip(
+              message: done ? 'Rejogar fase ${index + 1}' : 'Fase ${index + 1}',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: unlocked ? () => _openLevel(index) : null,
+                child: Center(
+                  child: Text(
+                    '${index + 1}',
+                    style: TextStyle(
+                      color: done
+                          ? _leaf
+                          : unlocked
+                          ? _ink
+                          : _line,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-          IconButton(
-            tooltip: unlocked
-                ? 'Reiniciar nível ${index + 1}'
-                : 'Nível bloqueado',
-            onPressed: unlocked ? () => _openLevel(index, restart: true) : null,
-            visualDensity: VisualDensity.compact,
-            iconSize: 17,
-            color: _gold,
-            disabledColor: _line,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 30),
-            icon: const Icon(Icons.restart_alt),
-          ),
+          if (!done)
+            IconButton(
+              tooltip: unlocked
+                  ? 'Reiniciar nível ${index + 1}'
+                  : 'Nível bloqueado',
+              onPressed: unlocked
+                  ? () => _openLevel(index, restart: true)
+                  : null,
+              visualDensity: VisualDensity.compact,
+              iconSize: 17,
+              color: _gold,
+              disabledColor: _line,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 30),
+              icon: const Icon(Icons.restart_alt),
+            ),
         ],
       ),
     );

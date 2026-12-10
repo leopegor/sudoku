@@ -1,19 +1,24 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:projeto_sudoku/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('opens Sudoku and navigates to the persistent forest view', (tester) async {
-    SharedPreferences.setMockInitialValues({'forest.completed': 4, 'forest.revealed': ['0', '1', '2', '3']});
+  testWidgets('opens Sudoku and returns to the saved forest', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'forest.completed': 4,
+      'forest.levelCount': 40,
+      'forest.revealed': ['0', '1', '2', '3'],
+    });
     await tester.pumpWidget(const SudokuForestApp());
-    await tester.pumpAndSettle();
+    await tester.pump();
 
-    expect(find.text('FASE 5'), findsOneWidget);
-    await tester.tap(find.text('Floresta'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Abrir desafio'));
+    await tester.pump();
+    expect(find.text('Fase 5 · Desafio'), findsOneWidget);
 
-    expect(find.text('Mata que Renasce'), findsOneWidget);
-    expect(find.text('CAPÍTULO 2'), findsOneWidget);
-    expect(find.textContaining('4 desafios concluídos'), findsOneWidget);
+    await tester.tap(find.byTooltip('Voltar à floresta'));
+    await tester.pump();
+    expect(find.textContaining('CAPÍTULO 1'), findsOneWidget);
+    expect(find.text('4 de 10 fases · 4 no total'), findsOneWidget);
   });
 }

@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+dependencies {
+    // Google Mobile Ads currently pulls WorkManager 2.7.0 transitively. Keep
+    // startup/database initialization compatible with current Android releases.
+    implementation("androidx.work:work-runtime:2.12.0")
+}
+
 android {
     namespace = "com.example.projeto_sudoku"
     compileSdk = flutter.compileSdkVersion
