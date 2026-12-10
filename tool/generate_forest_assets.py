@@ -9,6 +9,8 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "assets" / "reference" / "forest_sprite_reference.png"
+HERO_SOURCE = ROOT / "assets" / "reference" / "forest_hero.png"
+MAGE_SOURCE = ROOT / "assets" / "reference" / "forest_mage.png"
 OUT = ROOT / "assets" / "images" / "forest"
 BACKGROUND = (189, 198, 193)
 
@@ -277,6 +279,55 @@ def generated_lantern() -> Image.Image:
     return image
 
 
+def chapter_gate_tile(chapter: int, is_open: bool) -> Image.Image:
+    """Mystical pixel-art chapter portal, sealed or awakened."""
+    portal_colors = {
+        1: ((42, 89, 103), (104, 205, 196), (223, 244, 197)),
+        2: ((53, 72, 117), (128, 169, 225), (229, 229, 255)),
+        3: ((79, 66, 111), (181, 143, 221), (250, 222, 255)),
+        4: ((57, 72, 116), (135, 191, 225), (231, 244, 255)),
+    }
+    dark, glow, light = portal_colors[chapter]
+    stone = (91, 91, 75) if chapter != 4 else (75, 80, 103)
+    stone_light = (146, 135, 103) if chapter != 4 else (126, 135, 164)
+    image = Image.new("RGBA", (48, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+
+    if is_open:
+        draw.ellipse((3, 4, 45, 55), fill=(*glow, 65))
+
+    # Basalt arch and its block seams.
+    draw.pieslice((4, 2, 44, 48), 180, 360, fill=stone)
+    draw.rectangle((4, 25, 44, 54), fill=stone)
+    draw.rounded_rectangle((8, 5, 40, 53), radius=15, fill=stone_light)
+    draw.pieslice((10, 7, 38, 48), 180, 360, fill=dark if not is_open else glow)
+    draw.rectangle((10, 28, 38, 51), fill=dark if not is_open else glow)
+
+    if is_open:
+        draw.arc((13, 11, 35, 43), 190, 350, fill=light, width=2)
+        draw.line((16, 34, 21, 25, 25, 36, 31, 20), fill=light, width=2)
+        draw.point((18, 16), fill=light)
+        draw.point((32, 29), fill=light)
+        draw.point((27, 43), fill=light)
+    else:
+        draw.arc((14, 12, 34, 43), 200, 340, fill=(*glow, 255), width=2)
+        draw.ellipse((20, 26, 28, 34), outline=stone_light, width=2)
+        draw.rectangle((19, 32, 29, 39), fill=stone_light)
+        draw.point((24, 35), fill=dark)
+
+    # Carved stone joints and a small moonstone crest.
+    draw.line((7, 17, 11, 17), fill=stone_light, width=2)
+    draw.line((37, 17, 41, 17), fill=stone_light, width=2)
+    draw.rectangle((5, 31, 9, 36), fill=stone_light)
+    draw.rectangle((39, 31, 43, 36), fill=stone_light)
+    draw.polygon(((19, 5), (24, 0), (29, 5), (24, 10)), fill=light)
+    draw.point((24, 4), fill=glow)
+    draw.rectangle((7, 51, 41, 58), fill=(65, 55, 43, 255))
+    draw.rectangle((10, 52, 38, 55), fill=stone_light)
+    draw.line((4, 58, 44, 58), fill=(54, 47, 38, 255), width=2)
+    return image
+
+
 def recolor_flower(source: Image.Image, color) -> Image.Image:
     image = source.copy()
     pixels = image.load()
@@ -294,6 +345,16 @@ def generated_leaf() -> Image.Image:
     draw.polygon(((1, 3), (4, 0), (9, 2), (7, 6), (3, 7)), fill=(197, 129, 57, 255))
     draw.line(((2, 5), (7, 2)), fill=(236, 184, 79, 255), width=1)
     return image
+
+
+def generated_hero() -> Image.Image:
+    """Load the hand-drawn pixel-art peasant source for stable regeneration."""
+    return Image.open(HERO_SOURCE).convert("RGBA")
+
+
+def generated_mage() -> Image.Image:
+    """Load the hand-drawn pixel-art wizard source for stable regeneration."""
+    return Image.open(MAGE_SOURCE).convert("RGBA")
 
 
 def main():
@@ -339,9 +400,13 @@ def main():
             )
         for side in ("n", "s", "e", "w", "nw", "ne", "sw", "se"):
             save_tile(f"lake_{side}_{chapter}", lake_shore_tile(chapter, side))
+        save_tile(f"chapter_gate_{chapter}_closed", chapter_gate_tile(chapter, False))
+        save_tile(f"chapter_gate_{chapter}_open", chapter_gate_tile(chapter, True))
     save_tile("lantern", generated_lantern())
     save_tile("moonstone", fit_sprite(extracted["rock_0"], (20, 24)))
     save_tile("leaf", fit_sprite(generated_leaf(), (8, 6)))
+    save_tile("hero", generated_hero())
+    save_tile("mage", generated_mage())
 
 
 if __name__ == "__main__":

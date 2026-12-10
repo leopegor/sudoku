@@ -1,8 +1,8 @@
 # Sudoku da Floresta
 
-Aplicativo Flutter com um tabuleiro Sudoku 9×9 e uma floresta pixelada que
-cresce quando cada solução correta é confirmada. A navegação inferior alterna
-entre o desafio e a mata.
+Aplicativo Flutter com uma floresta pixelada procedural como tela principal e
+um tabuleiro Sudoku 9×9. Os níveis ficam marcados ao longo da trilha central;
+concluir desafios faz a mata crescer.
 
 ## Estrutura
 
@@ -23,6 +23,10 @@ entre o desafio e a mata.
 
 Os marcos de capítulo estão em `ForestProgression.chapterThresholds`; o
 gerador combina as peças por capítulo e aumenta a vegetação conforme o progresso.
+Os marcos numerados na trilha abrem o desafio correspondente, com estados visuais
+para fases concluídas, disponíveis e bloqueadas. A rota sobe do nível de menor
+número ao maior e termina em um portão mágico que leva ao próximo capítulo após
+a conclusão das dez fases.
 O terreno, a trilha e a água usam tiles quadrados de 16 px com variações por
 capítulo; lagos e rios são compostos desses tiles, com oito overlays transparentes
 de margem combinados à paleta de cada floresta. Em mapas com rio, o curso nasce
